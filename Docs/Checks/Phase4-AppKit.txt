@@ -1,0 +1,26 @@
+DEFAULT_HOME_OK
+IME_CANCEL_FOCUS_OK
+TEXT_INPUT_OK
+(2560.0, 1440.0) --------- beginning of main
+landscape hit
+released
+option drag (2560.0, 1440.0) --------- beginning of main
+expanded
+contracted
+released
+magnify (2560.0, 1440.0) --------- beginning of main
+expanded
+contracted
+released
+(1440.0, 2560.0) --------- beginning of main
+portrait hit
+released
+option drag (1440.0, 2560.0) --------- beginning of main
+expanded
+contracted
+released
+magnify (1440.0, 2560.0) --------- beginning of main
+expanded
+contracted
+released
+KEYMAP_OK

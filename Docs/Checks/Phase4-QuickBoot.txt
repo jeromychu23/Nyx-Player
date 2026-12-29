@@ -1,0 +1,40 @@
+1 準備 Android 裝置
+1 正在冷開機並準備快速啟動
+1 等待系統開機
+1 檢查 Google Play 服務
+1 準備平板桌面
+1 連接 Android 畫面
+Pass 1, ready 19.41 s, resumed false
+1 快速啟動快照已儲存。
+2 準備 Android 裝置
+2 正在載入快速啟動快照
+2 等待系統開機
+2 檢查 Google Play 服務
+2 準備平板桌面
+2 連接 Android 畫面
+Pass 2, ready 6.24 s, resumed true
+2 快速啟動快照已儲存。
+3 準備 Android 裝置
+3 正在冷開機並準備快速啟動
+3 等待系統開機
+3 檢查 Google Play 服務
+3 準備平板桌面
+3 連接 Android 畫面
+Pass 3, ready 9.42 s, resumed false
+4 準備 Android 裝置
+4 正在冷開機並準備快速啟動
+4 等待系統開機
+4 檢查 Google Play 服務
+4 準備平板桌面
+4 連接 Android 畫面
+Pass 4, ready 9.71 s, resumed false
+4 快速啟動快照已儲存。
+5 準備 Android 裝置
+5 正在冷開機並準備快速啟動
+5 等待系統開機
+5 檢查 Google Play 服務
+5 準備平板桌面
+5 連接 Android 畫面
+Pass 5, ready 8.63 s, resumed false
+5 快速啟動快照已儲存。
+QUICK_BOOT_SMOKE_OK

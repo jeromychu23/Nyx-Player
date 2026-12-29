@@ -1,0 +1,39 @@
+PASS default profile
+PASS IMEI validation and masking
+PASS MuMu profile export
+PASS invalid profile and IMEI
+PASS private saves and fallback
+PASS SDK labels and pin
+PASS newest SDK selection
+PASS userdata preservation
+PASS foreign AVD and SDK lock
+PASS symlink rejection
+PASS device lock
+PASS endpoint and environment isolation
+PASS emulator arguments
+PASS discovery validation
+PASS oversized token
+PASS bounded Play retry
+PASS sign-in focus preserved
+PASS safe search encoding
+PASS bounded search
+PASS frame dimensions
+PASS frame payload
+PASS point mapping
+PASS invalid geometry
+PASS settings defaults
+PASS computed settings selections
+PASS legacy settings migration
+PASS corrupt legacy preservation
+PASS settings round trip
+PASS settings symlink protection
+PASS dangling settings symlinks
+PASS newer settings preservation
+PASS runtime reserved fields
+PASS feature and action support
+PASS settings validation
+PASS balanced configuration validation
+PASS settings export privacy
+PASS allocated device bytes
+PASS AVD root symlink accounting
+Executed 38 tests, 269 assertions, 0 failures

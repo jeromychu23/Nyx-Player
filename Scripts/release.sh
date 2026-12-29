@@ -1,0 +1,99 @@
+#!/bin/bash
+set -euo pipefail
+
+# Build, sign (ad-hoc or Developer ID with hardened runtime), optionally notarize/staple,
+# package an arm64 ZIP archive, and write SHA-256 checksums for Nyx Player.
+#
+# Usage:
+#   Scripts/release.sh [--sign "<Developer ID Application: ...>"] [--notarize] [--profile <notarytool-profile>] [--dry-run]
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+SIGN_IDENTITY="${NYX_SIGN_IDENTITY:--}"
+NOTARIZE=0
+NOTARY_PROFILE="${NYX_NOTARY_PROFILE:-}"
+DRY_RUN=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --sign) SIGN_IDENTITY="${2:-}"; shift 2 ;;
+        --notarize) NOTARIZE=1; shift ;;
+        --profile) NOTARY_PROFILE="${2:-}"; shift 2 ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        -h|--help)
+            cat <<'USAGE'
+Usage: Scripts/release.sh [options]
+  --sign <identity>      Developer ID Application identity (or set NYX_SIGN_IDENTITY; default: ad-hoc "-")
+  --notarize             Submit archive to Apple Notarization service and staple ticket
+  --profile <name>       Keychain profile created with `xcrun notarytool store-credentials` (or set NYX_NOTARY_PROFILE)
+  --dry-run              Build, verify, package ZIP and checksums locally without submitting to Apple
+USAGE
+            exit 0
+            ;;
+        *) echo "Unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+
+if [[ "$NOTARIZE" == 1 && "$DRY_RUN" == 0 ]]; then
+    if [[ -z "$SIGN_IDENTITY" || "$SIGN_IDENTITY" == "-" ]]; then
+        echo "Error: --notarize requires a Developer ID Application signing identity (--sign or NYX_SIGN_IDENTITY)." >&2
+        exit 2
+    fi
+    if [[ -z "$NOTARY_PROFILE" && ( -z "${APPLE_ID:-}" || -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_APP_PASSWORD:-}" ) ]]; then
+        cat >&2 <<'MSG'
+Error: --notarize requires notarization credentials.
+Store a keychain profile first:
+  xcrun notarytool store-credentials "nyx-notary" --apple-id "<you@example.com>" --team-id "<TEAMID>" --password "<app-specific-password>"
+Then run:
+  Scripts/release.sh --sign "Developer ID Application: ..." --notarize --profile "nyx-notary"
+MSG
+        exit 2
+    fi
+fi
+
+VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Scripts/Info.plist)
+ARCHIVE="$ROOT/dist/Nyx-Player-${VERSION}-arm64.zip"
+CHECKSUMS="$ROOT/dist/Nyx-Player-${VERSION}-arm64.sha256"
+APP="$ROOT/dist/Nyx Player.app"
+
+echo "==> Building Nyx Player ${VERSION} (sign: ${SIGN_IDENTITY})"
+NYX_SIGN_IDENTITY="$SIGN_IDENTITY" bash Scripts/build.sh
+
+echo "==> Verifying built bundle"
+bash Scripts/verify-release.sh "$APP"
+
+echo "==> Packaging $ARCHIVE"
+rm -f "$ARCHIVE" "$CHECKSUMS"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ARCHIVE"
+
+if [[ "$NOTARIZE" == 1 ]]; then
+    if [[ "$DRY_RUN" == 1 ]]; then
+        echo "==> Dry-run: skipping xcrun notarytool submit & stapler staple"
+    else
+        echo "==> Submitting to Apple Notarization service"
+        if [[ -n "$NOTARY_PROFILE" ]]; then
+            xcrun notarytool submit "$ARCHIVE" --keychain-profile "$NOTARY_PROFILE" --wait
+        else
+            xcrun notarytool submit "$ARCHIVE" \
+                --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+        fi
+        echo "==> Stapling notarization ticket to $APP"
+        xcrun stapler staple "$APP"
+        xcrun stapler validate "$APP"
+        spctl --assess --type execute --verbose=4 "$APP"
+        rm -f "$ARCHIVE"
+        ditto -c -k --sequesterRsrc --keepParent "$APP" "$ARCHIVE"
+    fi
+fi
+
+echo "==> Writing SHA-256 checksums to $CHECKSUMS"
+{
+    shasum -a 256 "$ARCHIVE" | awk '{print $1 "  " "Nyx-Player-'"$VERSION"'-arm64.zip"}'
+    shasum -a 256 "$APP/Contents/MacOS/NyxPlayer" | awk '{print $1 "  NyxPlayer"}'
+    shasum -a 256 "$APP/Contents/MacOS/Nyx-Bridge" | awk '{print $1 "  Nyx-Bridge"}'
+    shasum -a 256 "$APP/Contents/Resources/Nyx-Launcher.apk" | awk '{print $1 "  Nyx-Launcher.apk"}'
+} > "$CHECKSUMS"
+
+cat "$CHECKSUMS"
+echo "RELEASE_OK: $ARCHIVE"

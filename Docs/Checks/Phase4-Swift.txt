@@ -1,0 +1,92 @@
+PASS default profile
+PASS IMEI validation and masking
+PASS generated IMEI and cancellation
+PASS identifier migration and rollback
+PASS MuMu profile export
+PASS invalid profile and IMEI
+PASS private saves and fallback
+PASS SDK labels and pin
+PASS newest SDK selection
+PASS userdata preservation
+PASS foreign AVD and SDK lock
+PASS symlink rejection
+PASS device lock
+PASS endpoint and environment isolation
+PASS emulator arguments
+PASS Quick Boot lifecycle
+PASS Quick Boot link protection
+PASS abandoned emulator lock
+PASS discovery validation
+PASS oversized token
+PASS bounded Play retry
+PASS sign-in focus preserved
+PASS safe search encoding
+PASS bounded search
+PASS frame dimensions
+PASS capture budget
+PASS small screens
+PASS frame orientation
+PASS downscaled touch
+PASS frame payload
+PASS point mapping
+PASS invalid geometry
+PASS v2 frame packet header
+PASS window power policy
+PASS mapped frame buffer
+PASS physical keymap and multi-touch
+PASS pinch and joystick ownership
+PASS GCController and keyboard ownership
+PASS shared gamepad window focus
+PASS custom directions and skills
+PASS keymap draft failure retry and v1
+PASS keymap content and rotation
+PASS IME composition and cancellation
+PASS IME commit and focus
+PASS IME routing
+PASS settings defaults
+PASS computed settings selections
+PASS legacy settings migration
+PASS corrupt legacy preservation
+PASS settings round trip
+PASS settings symlink protection
+PASS dangling settings symlinks
+PASS newer settings preservation
+PASS runtime reserved fields
+PASS handset wiring
+PASS graphics guide
+PASS feature and action support
+PASS documented feature support
+PASS settings validation
+PASS balanced configuration validation
+PASS settings export privacy
+PASS allocated device bytes
+PASS AVD root symlink accounting
+PASS new location
+PASS missing location
+PASS migrate owned components
+PASS offline migration
+PASS unsafe migration
+PASS phone and renderer
+PASS private console
+PASS login graphics
+PASS cutout selection
+PASS missing overlay
+PASS transient overlay list
+PASS console result
+PASS automatic volume
+PASS manual volume
+PASS volume rollback
+PASS asynchronous media volume
+PASS renderer classification
+PASS guest storage
+PASS new and existing disks
+PASS safe disk compaction
+PASS new disk symlink guard
+PASS preferred ADB transport
+PASS user settings mapping
+PASS device registry lifecycle
+PASS device registry symlink and schema guards
+PASS multi-instance port leases and AVD isolation
+PASS developer image boundary and Play Store lockout
+PASS system disk overlay reset and Quick Boot invalidation
+Executed 91 tests, 3895 assertions, 0 failures

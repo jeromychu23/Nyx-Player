@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+.work/
+dist/
+.DS_Store
+*.xcuserstate
+*.xcuserdatad/
+*.private.json
+*.private
+*.keystore
+.android/
+*.avd/
+.pi-glla/
