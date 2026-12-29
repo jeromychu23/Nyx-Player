@@ -55,7 +55,7 @@ Apple Silicon Mac 上的 Android 多裝置管理器，使用本機 Android SDK �
 | 交付 | 預設本機 ad-hoc 簽章；提供 `Scripts/release.sh`（支援 Developer ID 簽章、Hardened Runtime 與 Apple Notarization）與 `Scripts/verify-release.sh` 跨機驗證腳本。Android SDK、系統映像和私人裝置不在 App 內 |
 
 - [文件索引](Docs/SUMMARY.md)
-- [六頁設定與教學預覽](Docs/Settings-Status.md)：逐項列出立即生效及下次開機的設定。IMEI、GPU 標籤僅供設定檔使用；Root、可寫系統磁碟不開放。
+- [六頁設定與教學預覽](Docs/Settings-Status.md)：逐項列出立即生效及下次開機的設定。IMEI、GPU 標籤僅供設定檔使用；Google Play 裝置不開放 Root 與可寫系統磁碟，獨立「開發者（`google_apis`）」裝置可於開發者分頁解鎖。
 - [MuMuPlayer 六張圖的欄位對照](Docs/Settings-Reference.md)
 - [REA 觀察紀錄與官方資料](Docs/REA.md)
 - [測試範圍與結果](Docs/Verification.md)

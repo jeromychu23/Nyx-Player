@@ -32,8 +32,18 @@ esac
 
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 android_sdk_root=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}
-build_tools_directory=${ANDROID_BUILD_TOOLS:-$android_sdk_root/build-tools/36.0.0}
-android_platform_directory=${ANDROID_PLATFORM:-$android_sdk_root/platforms/android-37.0}
+if [ -n "${ANDROID_BUILD_TOOLS:-}" ]; then
+    build_tools_directory=$ANDROID_BUILD_TOOLS
+else
+    build_tools_directory=$(find "$android_sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1 || true)
+    build_tools_directory=${build_tools_directory:-$android_sdk_root/build-tools/36.0.0}
+fi
+if [ -n "${ANDROID_PLATFORM:-}" ]; then
+    android_platform_directory=$ANDROID_PLATFORM
+else
+    android_platform_directory=$(find "$android_sdk_root/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' 2>/dev/null | sort -V | tail -n 1 || true)
+    android_platform_directory=${android_platform_directory:-$android_sdk_root/platforms/android-37.0}
+fi
 java_home_directory=${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}
 android_jar=$android_platform_directory/android.jar
 JAVA_HOME=$java_home_directory
