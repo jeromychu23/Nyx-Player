@@ -1,9 +1,9 @@
 # 設定如何生效
 
-1. `SettingsView` 分開保留 `PlayerSettings` 和 IMEI 草稿。切頁不落盤，取消不改偏好；匯出和離線整理各自確認後執行。
-2. `PlayerController` 先驗證草稿與裝置位置。一般偏好鎖定在原設定目錄，切換 Android 裝置不會搬走設定與鑰匙圈項目。
-3. `PlayerFiles` 在 `settings.lock` 下處理舊檔和儲存。舊 IMEI 與鑰匙圈不同時停止，非空舊值讀回一致且原檔未變才刪除。儲存時先建立 0600 暫存 JSON，再更新鑰匙圈、原子置換 JSON；置換失敗時嘗試還原原值，失敗會提示。這不是跨兩種儲存的斷電交易。
-4. 儲存成功才套用主機偏好。下次啟動再次讀取設定，驗證後產生 `RuntimePlan`；畫質教學也讀取同一計畫的有效尺寸、後端及上限。
+1. `SettingsView` 保留 `PlayerSettings` 草稿。切頁不落盤，取消不改偏好；離線整理確認後獨立執行。
+2. `DeviceController` 先驗證草稿與裝置位置，確認老闆鍵可用。偏好檔留在原設定目錄，切換主裝置的儲存位置不會搬走設定檔。
+3. `PlayerFiles` 在 `settings.lock` 下建立 0600 暫存 JSON 並以 `rename` 原子置換 `settings-v1.private.json`。
+4. 儲存成功才套用主機偏好，並由 `PlayerController.syncAfterSettingsChange` 更新 `devices.json` 與所有實例共用的全域偏好（老闆鍵、游標、禁止 App 小睡與退出策略）。下次啟動再次讀取設定，驗證後產生 `RuntimePlan`；畫質教學也讀取同一計畫的有效尺寸、後端及上限。
 
 ## 快速啟動
 
