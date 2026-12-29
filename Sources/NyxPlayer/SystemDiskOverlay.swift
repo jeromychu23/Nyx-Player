@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// Manages writable system-partition QCOW2 diff layers for isolated Developer (google_apis) AVDs.
-/// Google Play AVDs are strictly rejected at every entry point.
 enum SystemDiskOverlay {
     static let overlayFilenames = [
         "system.img.qcow2",
@@ -42,8 +40,6 @@ enum SystemDiskOverlay {
         return total
     }
 
-    /// Removes writable system-partition diff layers while preserving userdata.
-    /// Must only run offline on a Developer (`google_apis`) device.
     @discardableResult
     static func reset(_ files: PlayerFiles, imageKind: SystemImageKind) throws -> Int64 {
         guard imageKind.allowsDeveloperPrivileges else {

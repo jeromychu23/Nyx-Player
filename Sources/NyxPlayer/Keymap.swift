@@ -9,7 +9,6 @@ enum PhysicalKeyMap {
     }
 
     static let entries: [UInt16: Entry] = [
-        // Letters (US ANSI physical positions)
         0: Entry(w3cKey: "a", label: "A"),
         1: Entry(w3cKey: "s", label: "S"),
         2: Entry(w3cKey: "d", label: "D"),
@@ -37,7 +36,6 @@ enum PhysicalKeyMap {
         45: Entry(w3cKey: "n", label: "N"),
         46: Entry(w3cKey: "m", label: "M"),
 
-        // Number row
         18: Entry(w3cKey: "1", label: "1"),
         19: Entry(w3cKey: "2", label: "2"),
         20: Entry(w3cKey: "3", label: "3"),
@@ -49,7 +47,6 @@ enum PhysicalKeyMap {
         25: Entry(w3cKey: "9", label: "9"),
         29: Entry(w3cKey: "0", label: "0"),
 
-        // Punctuation
         27: Entry(w3cKey: "-", label: "-"),
         24: Entry(w3cKey: "=", label: "="),
         33: Entry(w3cKey: "[", label: "["),
@@ -62,7 +59,6 @@ enum PhysicalKeyMap {
         44: Entry(w3cKey: "/", label: "/"),
         50: Entry(w3cKey: "`", label: "`"),
 
-        // Editing & Navigation
         36: Entry(w3cKey: "Enter", label: "Enter"),
         48: Entry(w3cKey: "Tab", label: "Tab"),
         49: Entry(w3cKey: " ", label: "Space"),
@@ -78,7 +74,6 @@ enum PhysicalKeyMap {
         125: Entry(w3cKey: "ArrowDown", label: "↓"),
         126: Entry(w3cKey: "ArrowUp", label: "↑"),
 
-        // Numpad digits
         82: Entry(w3cKey: "0", label: "Num0"),
         83: Entry(w3cKey: "1", label: "Num1"),
         84: Entry(w3cKey: "2", label: "Num2"),
@@ -90,7 +85,6 @@ enum PhysicalKeyMap {
         91: Entry(w3cKey: "8", label: "Num8"),
         92: Entry(w3cKey: "9", label: "Num9"),
 
-        // Function keys
         122: Entry(w3cKey: "F1", label: "F1"),
         120: Entry(w3cKey: "F2", label: "F2"),
         99: Entry(w3cKey: "F3", label: "F3"),

@@ -175,7 +175,7 @@ private final class MagnifyEvent: NSEvent {
             guard other.isKeyWindow else { throw PlayerError("Focus did not switch") }
             window.makeKeyAndOrderFront(nil)
             other.orderOut(nil)
-            let log = try adb(["logcat", "-d", "-s", "REAInput:I", "-v", "raw"])
+            let log = try adb(["logcat", "-d", "-s", "NyxInput:I", "-v", "raw"])
             print(size, log)
             guard log.contains(portrait ? "portrait hit" : "landscape hit"), log.hasSuffix("released") else {
                 throw PlayerError("Missing Android combo or final touch up")
@@ -192,7 +192,7 @@ private final class MagnifyEvent: NSEvent {
                 try await Task.sleep(for: .milliseconds(150))
                 mouse(.leftMouseUp, center, flags: .option)
                 try await Task.sleep(for: .milliseconds(400))
-                let pinch = try adb(["logcat", "-d", "-s", "REAInput:I", "-v", "raw"])
+                let pinch = try adb(["logcat", "-d", "-s", "NyxInput:I", "-v", "raw"])
                 print("option drag", size, pinch)
                 guard pinch.contains("expanded"), pinch.contains("contracted"), pinch.hasSuffix("released") else {
                     throw PlayerError("Missing Android pinch or final touch up")
@@ -207,7 +207,7 @@ private final class MagnifyEvent: NSEvent {
                     display.magnify(with: gesture)
                     try await Task.sleep(for: .milliseconds(150))
                 }
-                let trackpad = try adb(["logcat", "-d", "-s", "REAInput:I", "-v", "raw"])
+                let trackpad = try adb(["logcat", "-d", "-s", "NyxInput:I", "-v", "raw"])
                 print("magnify", size, trackpad)
                 guard trackpad.contains("expanded"), trackpad.contains("contracted"), trackpad.hasSuffix("released") else {
                     throw PlayerError("Missing Android magnification or final touch up")
@@ -286,7 +286,7 @@ private final class MagnifyEvent: NSEvent {
                     batch(gesture.contacts(down: false))
                 }
                 try await Task.sleep(for: .milliseconds(400))
-                let log = try adb(["logcat", "-d", "-s", "REAInput:I", "-v", "raw"])
+                let log = try adb(["logcat", "-d", "-s", "NyxInput:I", "-v", "raw"])
                 print(mode, size, log)
                 guard expected.allSatisfy({ log.contains($0) }), log.hasSuffix("released") else {
                     throw PlayerError("Missing Android input or touch up for \(mode)")
@@ -345,7 +345,7 @@ private final class MagnifyEvent: NSEvent {
                     _ = try shell("input keycombination 113 29")
                     try await Task.sleep(for: .milliseconds(300))
                 }
-                let parts = ["繁體中文REA\(round)🌟"] + "第一二三四五".map(String.init)
+                let parts = ["繁體中文Nyx\(round)🌟"] + "第一二三四五".map(String.init)
                 expected = parts.joined()
                 for text in parts {
                     runtime.input(["type": "paste", "text": text])

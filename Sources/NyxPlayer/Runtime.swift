@@ -132,10 +132,6 @@ final class Runtime {
         if changed { wake.signal() }
     }
 
-    func setVideoActive(_ active: Bool) {
-        setVideoMode(active ? .active : .background)
-    }
-
     func setMinimized(_ minimized: Bool, mute: Bool) {
         lock.withLock { muteRequested = minimized && mute }
         wake.signal()

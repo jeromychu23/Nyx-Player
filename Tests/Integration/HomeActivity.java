@@ -28,18 +28,18 @@ public final class HomeActivity extends Activity {
                     second |= Math.abs(x - .76) < .01 && Math.abs(y - .80) < .01;
                 }
                 if (n == 3 && action == MotionEvent.ACTION_POINTER_DOWN && north && first && second)
-                    Log.i("REAInput", w > h ? "landscape hit" : "portrait hit");
+                    Log.i("NyxInput", w > h ? "landscape hit" : "portrait hit");
                 if (n == 2 && Math.abs(event.getRawY(0) - h / 2) < h * .02 &&
                         Math.abs(event.getRawY(1) - h / 2) < h * .02) {
                     float span = Math.abs(event.getRawX(1) - event.getRawX(0));
                     if (action == MotionEvent.ACTION_POINTER_DOWN) pinchSpan = span;
                     if (action == MotionEvent.ACTION_MOVE && pinchSpan > 0) {
-                        if (span > pinchSpan * 1.3) Log.i("REAInput", "expanded");
-                        if (span < pinchSpan * .7) Log.i("REAInput", "contracted");
+                        if (span > pinchSpan * 1.3) Log.i("NyxInput", "expanded");
+                        if (span < pinchSpan * .7) Log.i("NyxInput", "contracted");
                     }
                     if (action == MotionEvent.ACTION_POINTER_UP) pinchSpan = 0;
                 }
-                if (action == MotionEvent.ACTION_UP) Log.i("REAInput", "released");
+                if (action == MotionEvent.ACTION_UP) Log.i("NyxInput", "released");
                 return true;
             }
 

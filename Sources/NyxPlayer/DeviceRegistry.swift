@@ -340,7 +340,6 @@ final class DeviceRegistry {
             if FileManager.default.fileExists(atPath: targetFiles.avd.path) {
                 existingAVDName = avdName
             } else {
-                // Detect any single existing *.avd directory under .android/avd
                 let entries = (try? FileManager.default.contentsOfDirectory(atPath: targetFiles.avdHome.path)) ?? []
                 let avds = entries.filter { $0.hasSuffix(".avd") }.map { String($0.dropLast(4)) }
                     .filter(PlayerFiles.validAVDName)

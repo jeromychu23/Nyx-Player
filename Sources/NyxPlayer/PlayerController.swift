@@ -176,8 +176,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         manager.setFrame(frame, display: true, animate: true)
     }
 
-    // MARK: - Multi-Device Registry Operations
-
     @discardableResult
     func createDevice(name: String, imageKind: SystemImageKind = .playStore,
                       profile: Profile = .defaultProfile, screen: ScreenSpec = .defaultTablet,
@@ -346,8 +344,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         catch { alert(error.localizedDescription) }
     }
 
-    // MARK: - Cross-Instance Coordination
-
     func syncAfterSettingsChange(_ instance: DeviceController) throws {
         if FileManager.default.fileExists(atPath: registry.fileURL.path) {
             try registry.syncRecord(id: instance.record.id, name: instance.record.name,
@@ -435,8 +431,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         alert.runModal()
     }
 
-    // MARK: - Window & App Lifecycle
-
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if anyManagingDisk { return false }
         if sender === manager {
@@ -484,8 +478,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         for instance in active { instance.stop() }
         return .terminateLater
     }
-
-    // MARK: - Menus
 
     private func item(_ title: String, _ action: Selector, _ key: String = "",
                       target: AnyObject? = nil) -> NSMenuItem {

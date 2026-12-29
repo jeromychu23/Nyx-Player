@@ -383,7 +383,7 @@ func streamVideoLoop(ctx context.Context, client videoClient, stdout io.Writer, 
 
 		case modeBackground:
 			err := pollBackgroundScreenshots(modeCtx, client, writer, cfg, phaseFPS, &localSeq)
-			interrupted := modeCtx.Err() != nil // endPhase itself cancels the context.
+			interrupted := modeCtx.Err() != nil
 			policy.endPhase(modeCancel)
 			if err != nil && !interrupted {
 				return err
@@ -447,7 +447,6 @@ func runActiveStream(
 				return false, nil
 			}
 			if tryMMAP && !receivedAny {
-				// Emulator rejected or closed MMAP before delivering any frame; gracefully fall back to inline gRPC.
 				return true, nil
 			}
 			if errors.Is(receiveErr, io.EOF) {
@@ -569,8 +568,6 @@ func emitFrame(writer io.Writer, image *pb.Image, cfg streamConfig, allowMMAP bo
 
 	var flags uint32
 	if len(payload) == 0 {
-		// In MMAP mode, an empty image payload with valid dimensions signals pixels were written to the shm file.
-		// Verify the emulator actually acknowledged MMAP transport (or did not return an inactive display frame).
 		if !allowMMAP {
 			return errEmptyFrame
 		}

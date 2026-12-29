@@ -155,14 +155,11 @@ private final class MetalFramePresenter {
         return (buffer, texture, alignedRowBytes)
     }
 
-    /// Called on the background VideoLink reader thread. Never blocks waiting on main thread
-    /// and never overwrites a slot currently being read by an in-flight GPU command buffer.
     func uploadFrame(bytes: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int,
                      mapping: MappedFrameBuffer? = nil) -> Bool {
         guard width > 0, height > 0, bytesPerRow >= width * 4 else { return false }
 
         lock.lock()
-        // Pick an idle slot that is neither currently latest nor in-flight on the GPU.
         var candidate = -1
         for i in 0..<slots.count {
             if i != latestSlot && slots[i].inFlightCount == 0 {
@@ -170,12 +167,10 @@ private final class MetalFramePresenter {
                 break
             }
         }
-        // Fallback: if all other slots are in flight, overwrite latestSlot only if it isn't in flight.
         if candidate < 0, latestSlot >= 0, slots[latestSlot].inFlightCount == 0 {
             candidate = latestSlot
         }
         guard candidate >= 0 else {
-            // All 3 slots are actively read by GPU; drop this frame rather than corrupting GPU memory.
             lock.unlock()
             return false
         }
@@ -491,7 +486,6 @@ final class AndroidDisplay: NSView {
         CATransaction.commit()
     }
 
-    /// Zero-copy non-blocking entry point invoked from VideoLink's background reader thread.
     func submitFrame(bytes: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int,
                      mapping: MappedFrameBuffer?) {
         #if VIDEO_BENCH
@@ -532,7 +526,6 @@ final class AndroidDisplay: NSView {
         updateFPS()
     }
 
-    /// Supports clearing (`nil`) and CGImage-based preview/test rendering.
     func update(_ image: CGImage?) {
         if let image {
             if let metal {
@@ -654,7 +647,7 @@ final class AndroidDisplay: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: cleanup)
     }
 
-    static let reaCursor: NSCursor = {
+    static let nyxCursor: NSCursor = {
         let image = NSImage(size: NSSize(width: 24, height: 24))
         for scale in [1, 2] {
             let pixels = 24 * scale
@@ -685,7 +678,7 @@ final class AndroidDisplay: NSView {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        if customCursor { addCursorRect(bounds, cursor: Self.reaCursor) }
+        if customCursor { addCursorRect(bounds, cursor: Self.nyxCursor) }
     }
 
     var currentGuestSize: CGSize {
@@ -750,7 +743,6 @@ final class AndroidDisplay: NSView {
         if event.phase == .ended || event.phase == .cancelled || event.phase.isEmpty { finishPinch() }
     }
 
-    /// Releases mouse touch, keymap touches, and all held physical/modifier keys so nothing gets stuck.
     func releaseInputs() {
         cancelComposition()
         releaseTouch()
@@ -845,7 +837,6 @@ final class AndroidDisplay: NSView {
             if inputContext?.handleEvent(event) == true || composing { return }
         }
 
-        // Full physical hardware keyboard (true keydown + keyup for games & Android UI).
         if let entry = PhysicalKeyMap.entry(for: event.keyCode) {
             if event.isARepeat { return }
             pressedPhysicalKeys[event.keyCode] = entry.w3cKey

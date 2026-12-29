@@ -366,10 +366,6 @@ final class VideoLink {
         send(["type": "video", "mode": mode.rawValue, "fps": foregroundFPS])
     }
 
-    func setActive(_ active: Bool) {
-        setMode(active ? .active : .background)
-    }
-
     func close() {
         markClosed()
         try? input.fileHandleForWriting.close()

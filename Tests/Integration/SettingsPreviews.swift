@@ -238,7 +238,7 @@ import Carbon.HIToolbox
         }
         display.setRendererBadge("CPU 軟體", isSoftware: true)
         guard badge.string as? String == "Software  ·  Guest —" else { throw PlayerError("Software HUD fallback") }
-        let cursor = AndroidDisplay.reaCursor
+        let cursor = AndroidDisplay.nyxCursor
         guard cursor.hotSpot == NSPoint(x: 12, y: 12),
               cursor.image.representations.contains(where: { $0.pixelsWide == 48 && $0.pixelsHigh == 48 }) else {
             throw PlayerError("Retina cursor missing")

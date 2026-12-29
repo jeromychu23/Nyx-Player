@@ -12,7 +12,6 @@ final class DeviceWindow: NSWindow {
     }
 }
 
-/// Owns the full runtime, window, display, settings, and input lifecycle for a single Android device instance.
 final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindowDelegate {
     var id: String { record.id }
     @Published var record: DeviceRecord
@@ -59,7 +58,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         self.app = app
         do {
             var loaded = try settingsFiles.loadSettings()
-            // Keep settings imageKind strictly bound to the device's immutable kind.
             loaded.imageKind = record.imageKind
             self.preferences = loaded
         } catch {
@@ -132,7 +130,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
             window.contentMinSize = NSSize(width: 580, height: 340)
             window.collectionBehavior.insert(.fullScreenPrimary)
             window.center()
-            // Slightly cascade additional windows so multiple running devices don't stack invisibly.
             if record.index > 0 {
                 let offset = CGFloat((record.index % 5) * 28)
                 var frame = window.frame
@@ -197,7 +194,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
             throw PlayerError("裝置的系統映像類型建立後不可變更。請另行建立新裝置。")
         }
         if !record.isPrimary {
-            // Secondary devices are managed directly by DeviceRegistry paths.
             draft.global.customDirectory = nil
         }
         _ = try draft.runtimePlan
