@@ -118,7 +118,10 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
 
     func showDevice() {
         if device == nil {
-            let visible = app?.managerWindow?.screen?.visibleFrame ?? NSScreen.main!.visibleFrame
+            let visible = app?.managerWindow?.screen?.visibleFrame
+                ?? NSScreen.main?.visibleFrame
+                ?? NSScreen.screens.first?.visibleFrame
+                ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             let size = PlayerController.windowSize(width: screen.width, height: screen.height, visible: visible)
             let window = makeWindow(managerName, size: size, resizable: true)
             let host = NSHostingView(rootView: PlayerView(device: self))
@@ -231,6 +234,17 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         try commitSettings(draft, imei: imei)
     }
 
+    func syncAppGlobalPreferences(from source: GlobalPreferences) {
+        var updated = preferences
+        updated.global.bossKey = source.bossKey
+        updated.global.customCursor = source.customCursor
+        updated.global.preventAppNap = source.preventAppNap
+        updated.global.exitPolicy = source.exitPolicy
+        guard updated != preferences else { return }
+        preferences = updated
+        applyHostSettings()
+    }
+
     private func commitSettings(_ draft: PlayerSettings, imei: String) throws {
         try files.saveSettings(draft, imei: imei)
         if preferences.global.customDirectory != draft.global.customDirectory { report = nil }
@@ -243,7 +257,7 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         }
         diskGiB = try? deviceFiles().diskSizeGiB()
         applyHostSettings()
-        app?.syncAfterSettingsChange(self)
+        try app?.syncAfterSettingsChange(self)
         if !isActive { status = "未開機" }
         device?.title = managerName
         closeSettings()
@@ -319,8 +333,8 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         }
     }
 
-    private func manageDisk<T>(_ label: String, work: @escaping () throws -> T,
-                               completion: @escaping (T) throws -> Void) {
+    func manageDisk<T>(_ label: String, work: @escaping () throws -> T,
+                       completion: @escaping (T) throws -> Void) {
         isManagingDisk = true
         status = label
         DispatchQueue.global(qos: .utility).async {
@@ -366,6 +380,12 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         do {
             var stored = try files.loadSettings()
             stored.imageKind = record.imageKind
+            if let shared = app?.primary.preferences.global, !record.isPrimary {
+                stored.global.bossKey = shared.bossKey
+                stored.global.customCursor = shared.customCursor
+                stored.global.preventAppNap = shared.preventAppNap
+                stored.global.exitPolicy = shared.exitPolicy
+            }
             if stored != preferences {
                 try app?.validateBossKey(for: stored)
                 preferences = stored

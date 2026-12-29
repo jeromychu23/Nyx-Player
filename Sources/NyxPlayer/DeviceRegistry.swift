@@ -400,16 +400,22 @@ final class DeviceRegistry {
         }
     }
 
-    func syncPrimary(name: String, storagePath: String) throws {
+    func syncRecord(id: String, name: String, storagePath: String? = nil) throws {
         let cleanName = try validateName(name)
         try withRegistryLock {
             var devices = try readUnlocked()
-            guard let idx = devices.firstIndex(where: { $0.isPrimary }) else { return }
-            let normalized = URL(fileURLWithPath: storagePath, isDirectory: true).standardizedFileURL.path
+            guard let idx = devices.firstIndex(where: { $0.id == id }) else { return }
+            let normalized = storagePath.map {
+                URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL.path
+            } ?? devices[idx].storagePath
             if devices[idx].name == cleanName && devices[idx].storagePath == normalized { return }
             devices[idx].name = cleanName
             devices[idx].storagePath = normalized
             try writeUnlocked(devices)
         }
+    }
+
+    func syncPrimary(name: String, storagePath: String) throws {
+        try syncRecord(id: Self.primaryID, name: name, storagePath: storagePath)
     }
 }

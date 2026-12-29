@@ -180,10 +180,25 @@ import Carbon.HIToolbox
         var devDraft = dev.preferences
         devDraft.developer.requestRoot = true
         devDraft.developer.systemDisk = .writable
+        devDraft.global.customCursor = true
+        devDraft.global.preventAppNap = true
+        devDraft.global.exitPolicy = .direct
         try dev.saveSettings(devDraft, imei: "")
         guard try dev.preferences.runtimePlan.enableRoot,
-              try dev.preferences.runtimePlan.writableSystemDisk else {
-            throw PlayerError("Developer privileges did not persist")
+              try dev.preferences.runtimePlan.writableSystemDisk,
+              multi.primary.preferences.global.customCursor,
+              multi.primary.preferences.global.preventAppNap,
+              multi.primary.preferences.global.exitPolicy == .direct,
+              game.preferences.global.customCursor,
+              game.preferences.global.exitPolicy == .direct else {
+            throw PlayerError("Developer privileges or shared global settings did not persist")
+        }
+        let reloadedMulti = PlayerController(files: original)
+        guard reloadedMulti.instances.allSatisfy({
+            $0.preferences.global.customCursor && $0.preferences.global.preventAppNap &&
+                $0.preferences.global.exitPolicy == .direct
+        }) else {
+            throw PlayerError("Shared global settings did not propagate on reload")
         }
         var illegalPlay = game.preferences
         illegalPlay.developer.requestRoot = true

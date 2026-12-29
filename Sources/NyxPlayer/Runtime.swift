@@ -175,7 +175,7 @@ final class Runtime {
             throw PlayerError("專用 ADB 服務已停止。請檢查 Android SDK 的 Platform-Tools。")
         }
         if emulator?.isRunning == false {
-            throw PlayerError("Android 模擬器意外結束。請檢查 Google Play 系統映像和可用磁碟空間。")
+            throw PlayerError("Android 模擬器意外結束。請檢查 \(plan.imageKind.displayName) 系統映像和可用磁碟空間。")
         }
     }
 

@@ -71,6 +71,10 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
             return DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
         }
         selectedID = instances.first?.record.id ?? DeviceRegistry.primaryID
+        let sharedGlobal = primary.preferences.global
+        for instance in instances where !instance.record.isPrimary {
+            instance.syncAppGlobalPreferences(from: sharedGlobal)
+        }
         bindInstances()
     }
 
@@ -185,6 +189,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
                                                identifierStore: identifierStore)
         let sFiles = registry.settingsFiles(for: record, identifierStore: identifierStore)
         let controller = DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
+        controller.syncAppGlobalPreferences(from: primary.preferences.global)
         instances.append(controller)
         instances.sort { $0.record.index < $1.record.index }
         selectedID = record.id
@@ -205,6 +210,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
                                               directory: directory, identifierStore: identifierStore)
         let sFiles = registry.settingsFiles(for: record, identifierStore: identifierStore)
         let controller = DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
+        controller.syncAppGlobalPreferences(from: primary.preferences.global)
         instances.append(controller)
         instances.sort { $0.record.index < $1.record.index }
         selectedID = record.id
@@ -228,6 +234,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
                                                        identifierStore: identifierStore)
         let sFiles = registry.settingsFiles(for: record, identifierStore: identifierStore)
         let controller = DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
+        controller.syncAppGlobalPreferences(from: primary.preferences.global)
         instances.append(controller)
         instances.sort { $0.record.index < $1.record.index }
         selectedID = record.id
@@ -268,6 +275,10 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     }
 
     func promptClone(_ target: DeviceController) {
+        guard registryLoadError == nil else {
+            alert("無法修改裝置清單，請先修正 devices.json。")
+            return
+        }
         guard !target.isActive, !target.isManagingDisk else {
             alert("請先將「\(target.managerName)」完全關機，再複製裝置。")
             return
@@ -283,25 +294,18 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         dialog.window.initialFirstResponder = field
         guard dialog.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue
-        DispatchQueue.global(qos: .utility).async {
-            let result = Result {
-                try self.registry.cloneDevice(id: target.record.id, newName: name)
-            }
-            DispatchQueue.main.async {
-                switch result {
-                case let .success(record):
-                    let sFiles = self.registry.settingsFiles(for: record)
-                    let controller = DeviceController(record: record, settingsFiles: sFiles,
-                                                      pasteboard: self.pasteboard, app: self)
-                    self.instances.append(controller)
-                    self.instances.sort { $0.record.index < $1.record.index }
-                    self.selectedID = record.id
-                    self.bindInstances()
-                    self.resizeManagerWindow()
-                case let .failure(error):
-                    self.alert(error.localizedDescription)
-                }
-            }
+        target.manageDisk("複製裝置中") {
+            try self.registry.cloneDevice(id: target.record.id, newName: name)
+        } completion: { [self] record in
+            let sFiles = registry.settingsFiles(for: record)
+            let controller = DeviceController(record: record, settingsFiles: sFiles,
+                                              pasteboard: pasteboard, app: self)
+            controller.syncAppGlobalPreferences(from: primary.preferences.global)
+            instances.append(controller)
+            instances.sort { $0.record.index < $1.record.index }
+            selectedID = record.id
+            bindInstances()
+            resizeManagerWindow()
         }
     }
 
@@ -344,24 +348,41 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
 
     // MARK: - Cross-Instance Coordination
 
-    func syncAfterSettingsChange(_ instance: DeviceController) {
-        if instance.record.isPrimary, FileManager.default.fileExists(atPath: registry.fileURL.path) {
-            try? registry.syncPrimary(name: instance.record.name, storagePath: instance.record.storagePath)
-        } else if !instance.record.isPrimary {
-            try? _ = registry.renameDevice(id: instance.record.id, newName: instance.record.name,
-                                           identifierStore: instance.files.identifierStore)
+    func syncAfterSettingsChange(_ instance: DeviceController) throws {
+        if FileManager.default.fileExists(atPath: registry.fileURL.path) {
+            try registry.syncRecord(id: instance.record.id, name: instance.record.name,
+                                    storagePath: instance.record.isPrimary ? instance.record.storagePath : nil)
         }
-        try? syncBossKey()
+        let shared = instance.preferences.global
+        if !instance.record.isPrimary && primary.settingsLoadError == nil {
+            var primaryDraft = primary.preferences
+            let changed = primaryDraft.global.bossKey != shared.bossKey ||
+                primaryDraft.global.customCursor != shared.customCursor ||
+                primaryDraft.global.preventAppNap != shared.preventAppNap ||
+                primaryDraft.global.exitPolicy != shared.exitPolicy
+            if changed {
+                primaryDraft.global.bossKey = shared.bossKey
+                primaryDraft.global.customCursor = shared.customCursor
+                primaryDraft.global.preventAppNap = shared.preventAppNap
+                primaryDraft.global.exitPolicy = shared.exitPolicy
+                let primaryIMEI = try primary.files.loadIdentifier()
+                try primary.files.saveSettings(primaryDraft, imei: primaryIMEI)
+            }
+        }
+        for other in instances where other !== instance {
+            other.syncAppGlobalPreferences(from: shared)
+        }
+        try syncBossKey()
+        refreshActivity()
     }
 
     func validateBossKey(for draft: PlayerSettings) throws {
         guard draft.global.bossKey, bossKey == nil else { return }
-        bossKey = try makeBossKey()
+        _ = try makeBossKey()
     }
 
     private func syncBossKey() throws {
-        let wantsBossKey = instances.contains { $0.preferences.global.bossKey }
-        if wantsBossKey {
+        if primary.preferences.global.bossKey {
             if bossKey == nil { bossKey = try makeBossKey() }
         } else {
             bossKey = nil
@@ -383,8 +404,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     }
 
     func refreshActivity() {
-        let prevent = instances.contains { $0.isActive && $0.preferences.global.preventAppNap }
-        activity.setEnabled(prevent)
+        activity.setEnabled(anyActive && primary.preferences.global.preventAppNap)
     }
 
     func didEndInstance(_ instance: DeviceController, failure: String?) {
@@ -450,7 +470,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         for instance in instances where !instance.mayDiscardSettings() { return .terminateCancel }
         let active = instances.filter(\.isActive)
         guard !active.isEmpty else { return .terminateNow }
-        if active.contains(where: { $0.preferences.global.exitPolicy == .confirm }) {
+        if primary.preferences.global.exitPolicy == .confirm {
             let prompt = NSAlert()
             prompt.messageText = active.count == 1
                 ? "關閉「\(active[0].managerName)」並結束 Nyx Player？"

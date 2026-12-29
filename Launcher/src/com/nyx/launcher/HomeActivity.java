@@ -125,13 +125,15 @@ public final class HomeActivity extends Activity {
 
     private void addPlayStoreTile() {
         PackageManager packageManager = getPackageManager();
+        Intent launchIntent = packageManager.getLaunchIntentForPackage(PLAY_STORE_PACKAGE);
+        if (launchIntent == null) {
+            return;
+        }
         Drawable icon;
-        Intent launchIntent = null;
         try {
             icon = packageManager.getApplicationIcon(PLAY_STORE_PACKAGE);
-            launchIntent = packageManager.getLaunchIntentForPackage(PLAY_STORE_PACKAGE);
         } catch (PackageManager.NameNotFoundException exception) {
-            icon = packageManager.getDefaultActivityIcon();
+            return;
         }
         addTile("Google Play", icon, PLAY_STORE_PACKAGE, launchIntent);
     }

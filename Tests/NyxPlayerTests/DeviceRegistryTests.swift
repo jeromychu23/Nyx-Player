@@ -53,6 +53,15 @@ final class DeviceRegistryTests: XCTestCase {
         XCTAssertEqual(try registry.settingsFiles(for: renamed, identifierStore: store).loadSettings().device.name,
                        "主力遊戲機")
 
+        // syncRecord updates devices.json only without rewriting settings-v1.private.json.
+        let settingsFile = registry.settingsFiles(for: renamed, identifierStore: store).settingsURL
+        let beforeMtime = try FileManager.default.attributesOfItem(atPath: settingsFile.path)[.modificationDate] as? Date
+        try registry.syncRecord(id: renamed.id, name: "同步名稱")
+        XCTAssertEqual(try registry.load().first(where: { $0.id == renamed.id })?.name, "同步名稱")
+        let afterMtime = try FileManager.default.attributesOfItem(atPath: settingsFile.path)[.modificationDate] as? Date
+        XCTAssertEqual(beforeMtime, afterMtime)
+        try registry.syncRecord(id: renamed.id, name: "主力遊戲機")
+
         // Prepare synthetic offline AVD + keymap on the game device, then clone it.
         let sdk = try TestSupport.makeSDK(at: root.appendingPathComponent("sdk"))
         let gameFiles = registry.settingsFiles(for: renamed, identifierStore: store)
