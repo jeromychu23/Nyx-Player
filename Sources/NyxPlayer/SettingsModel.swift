@@ -115,15 +115,27 @@ struct DisplayPreferences: Codable, Equatable {
 struct PerformancePreferences: Codable, Equatable {
     enum Level: String, CaseIterable, Codable { case balanced = "均衡", custom = "自訂" }
     enum GPUBackend: String, CaseIterable, Codable {
-        case metalGame = "Metal + MoltenVK（遊戲穩定）"
+        case metalGame = "Metal + KosmicKrisp（遊戲穩定）"
         case metalMoltenAngle = "ANGLE + MoltenVK（登入相容）"
         case metalKosmicAngle = "ANGLE + KosmicKrisp（ES 3.1）"
 
         var shortTitle: String {
             switch self {
-            case .metalGame: return "Metal + MoltenVK"
+            case .metalGame: return "Metal + KosmicKrisp"
             case .metalMoltenAngle: return "ANGLE + MoltenVK"
             case .metalKosmicAngle: return "ANGLE + KosmicKrisp"
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer().decode(String.self)
+            if value == "Metal + MoltenVK（遊戲穩定）" {
+                self = .metalGame
+            } else if let matched = Self(rawValue: value) {
+                self = matched
+            } else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                        debugDescription: "Unknown GPUBackend: \(value)"))
             }
         }
     }

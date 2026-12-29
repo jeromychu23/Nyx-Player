@@ -35,15 +35,32 @@ final class GuestFeaturesTests: XCTestCase {
     func testLoginGraphicsPreservesGuestOverridesAndRestoresOnlyItsOwnChanges() throws {
         let plan = try GuestFeaturePlan(phoneNumber: "", cutout: .none, muteWhenMinimized: false, fastGPU: true)
         var values = [String: String]()
+        var forceStopped = [String]()
         func shell(_ args: [String]) -> String {
+            if args.first == "am", args.count >= 3, args[1] == "force-stop" {
+                forceStopped.append(args[2])
+                return ""
+            }
             if args[1] == "put" { values[args[3]] = args[4] }
             if args[1] == "delete" { values[args[3]] = nil }
             return values[args[3]] ?? "null"
         }
         let software = try GuestFeaturePlan(phoneNumber: "", cutout: .none, muteWhenMinimized: false, fastGPU: false)
         try GuestLoginGraphics.apply(plan, shell: shell)
-        XCTAssertEqual(values["angle_gl_driver_selection_pkgs"], "com.google.android.gms,com.android.vending")
-        XCTAssertEqual(values["angle_gl_driver_selection_values"], "angle,angle")
+        XCTAssertEqual(values["angle_gl_driver_selection_pkgs"], GuestLoginGraphics.targets)
+        XCTAssertEqual(values["angle_gl_driver_selection_values"], GuestLoginGraphics.targetValues)
+        XCTAssertEqual(forceStopped, ["com.google.android.gms"])
+
+        // Legacy 2-package managed selection upgrades cleanly to the 4-package list.
+        forceStopped.removeAll()
+        values["angle_gl_driver_selection_pkgs"] = "com.google.android.gms,com.android.vending"
+        values["angle_gl_driver_selection_values"] = "angle,angle"
+        values["nyx_managed_login_angle"] = "1"
+        try GuestLoginGraphics.apply(plan, shell: shell)
+        XCTAssertEqual(values["angle_gl_driver_selection_pkgs"], GuestLoginGraphics.targets)
+        XCTAssertEqual(values["angle_gl_driver_selection_values"], GuestLoginGraphics.targetValues)
+        XCTAssertEqual(forceStopped, ["com.google.android.gms"])
+
         try GuestLoginGraphics.apply(software, shell: shell)
         XCTAssertTrue(values.isEmpty)
         values["angle_gl_driver_selection_pkgs"] = "other"
@@ -134,6 +151,35 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertFalse(fake.muted)
     }
 
+    func testToggleMuteAndMinimizeFallbackWhenGameSwallowsMuteKey() throws {
+        let audio = GuestAudioSilencer(enabled: true)
+        let fake = AudioADB(false, volume: 4, swallowMuteKey: true)
+
+        try audio.toggleMute(runADB: fake.run)
+        XCTAssertTrue(fake.muted)
+        XCTAssertEqual(fake.volume, 0)
+
+        try audio.toggleMute(runADB: fake.run)
+        XCTAssertFalse(fake.muted)
+        XCTAssertEqual(fake.volume, 4)
+
+        try audio.setMinimized(true, runADB: fake.run)
+        XCTAssertTrue(fake.muted)
+        XCTAssertEqual(fake.volume, 0)
+
+        try audio.setMinimized(false, runADB: fake.run)
+        XCTAssertFalse(fake.muted)
+        XCTAssertEqual(fake.volume, 4)
+
+        // Manual drag to 0 followed by toggleMute unmutes to default audible volume.
+        let fresh = GuestAudioSilencer(enabled: true)
+        let zeroed = AudioADB(true, volume: 0, swallowMuteKey: true)
+        try fresh.toggleMute(runADB: zeroed.run)
+        XCTAssertFalse(zeroed.muted)
+        XCTAssertEqual(zeroed.volume, 5)
+        XCTAssertEqual(GuestAudioSilencer.parseMusicVolume(AudioADB.dump(false, volume: 7)), 7)
+    }
+
     func testRendererClassificationIdentifiesHardwareAndSoftwareRenderers() {
         let kosmic = RendererClassification.classify(
             glesLine: "GLES: Google Inc. (Apple), ANGLE (Apple, Vulkan 1.3.0 (Goldfish GFXStream (Apple M5 Pro)), gfxstream (KosmicKrisp)-26.1.99), OpenGL ES 3.1",
@@ -186,16 +232,36 @@ private final class OverlayADB {
 
 private final class AudioADB {
     var muted: Bool
+    var volume: Int?
+    var swallowMuteKey: Bool
     var failReadAfterToggle = false
     private var didToggle = false
     var delayedReads = 0
     private var pendingMute: Bool?
-    init(_ muted: Bool) { self.muted = muted }
+    init(_ muted: Bool, volume: Int? = nil, swallowMuteKey: Bool = false) {
+        self.muted = muted
+        self.volume = volume
+        self.swallowMuteKey = swallowMuteKey
+    }
 
     func run(_ command: [String]) throws -> String {
         if command.contains("KEYCODE_VOLUME_MUTE") {
-            if delayedReads > 0 { pendingMute = !muted } else { muted.toggle() }
-            didToggle = true
+            if !swallowMuteKey {
+                if delayedReads > 0 { pendingMute = !muted } else { muted.toggle() }
+                didToggle = true
+            }
+            return ""
+        }
+        if command.contains("KEYCODE_VOLUME_DOWN") {
+            let next = max(0, (volume ?? 5) - 1)
+            volume = next
+            muted = (next == 0)
+            return ""
+        }
+        if command.contains("KEYCODE_VOLUME_UP") {
+            let next = min(15, (volume ?? 0) + 1)
+            volume = next
+            muted = (next == 0)
             return ""
         }
         if failReadAfterToggle, didToggle {
@@ -209,16 +275,17 @@ private final class AudioADB {
                 self.pendingMute = nil
             }
         }
-        return Self.dump(muted)
+        return Self.dump(muted, volume: volume)
     }
 
-    static func dump(_ muted: Bool) -> String {
-        """
+    static func dump(_ muted: Bool, volume: Int? = nil) -> String {
+        let volumeLine = volume.map { "\n   streamVolume:\($0)" } ?? ""
+        return """
         - STREAM_RING:
            Muted: false
         - STREAM_MUSIC:
            Muted: \(muted)
-           Muted Internally: false
+           Muted Internally: false\(volumeLine)
            Volume Group: AUDIO_STREAM_MUSIC
         - STREAM_TTS (aliased to: STREAM_MUSIC):
            Muted: false

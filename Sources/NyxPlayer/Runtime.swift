@@ -300,9 +300,14 @@ final class Runtime {
             }
             if readSpace { emit(.storage(readStorage())) }
             if let command {
-                if [.mute, .louder, .quieter].contains(command) { silencer.relinquishAutomaticRestore() }
-                do { try open(command) }
-                catch { emit(.notice("無法完成操作，請稍後再試。")) }
+                if command == .mute {
+                    do { try silencer.toggleMute(runADB: { try self.adb($0) }) }
+                    catch { emit(.notice(error.localizedDescription)) }
+                } else {
+                    if [.louder, .quieter].contains(command) { silencer.relinquishAutomaticRestore() }
+                    do { try open(command) }
+                    catch { emit(.notice("無法完成操作，請稍後再試。")) }
+                }
             } else {
                 // User actions and shutdown wake immediately. Only poll for unexpected child exits.
                 _ = wake.wait(timeout: .now() + 0.75)

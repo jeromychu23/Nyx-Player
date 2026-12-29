@@ -177,8 +177,16 @@ private struct OwnedADB {
                     }
                     trace("Android media mute \(minimized) verified in \(Int(elapsed)) ms")
                 }
-                guard try adb.shell("settings get global angle_gl_driver_selection_pkgs") == "com.google.android.gms,com.android.vending",
-                      try adb.shell("settings get global angle_gl_driver_selection_values") == "angle,angle" else {
+                for expectedMuted in [true, false] {
+                    try audio.toggleMute { arguments in
+                        try adb.shell(arguments.dropFirst().joined(separator: " "))
+                    }
+                    guard try GuestAudioSilencer.parseMusicMuted(adb.shell("dumpsys audio")) == expectedMuted else {
+                        throw PlayerError("Manual toggle mute did not reach \(expectedMuted)")
+                    }
+                }
+                guard try adb.shell("settings get global angle_gl_driver_selection_pkgs") == GuestLoginGraphics.targets,
+                      try adb.shell("settings get global angle_gl_driver_selection_values") == GuestLoginGraphics.targetValues else {
                     throw PlayerError("Google WebView ANGLE selection not installed")
                 }
                 trace("Hardware verified • 4 CPU • 6144 MB • 2560 × 1440 • 360 DPI • \(report.displayMode) • \(report.renderer)")

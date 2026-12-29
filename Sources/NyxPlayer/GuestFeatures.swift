@@ -99,12 +99,21 @@ struct GuestFeaturePlan: Equatable {
     }
 }
 
-// Native Metal exposes ES 3.0. Use ANGLE only for Google's ES 3.1 WebView, not for games.
+// Native Metal exposes ES 3.0. Use ANGLE over KosmicKrisp Vulkan for Google/WebView ES 3.1
+// while keeping OpenGL ES games on native Metal.
 enum GuestLoginGraphics {
     private static let packages = "angle_gl_driver_selection_pkgs"
     private static let drivers = "angle_gl_driver_selection_values"
-    private static let targets = "com.google.android.gms,com.android.vending"
+    static let targets = "com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview"
+    static let targetValues = "angle,angle,angle,angle"
+    private static let legacyTargets = "com.google.android.gms,com.android.vending"
+    private static let legacyValues = "angle,angle"
     private static let marker = "nyx_managed_login_angle"
+
+    private static func isOwnedSelection(apps: String, values: String) -> Bool {
+        (apps == targets && values == targetValues) ||
+            (apps == legacyTargets && values == legacyValues)
+    }
 
     // Reconcile at boot: Android may still have pending settings writes when QEMU exits.
     static func apply(_ plan: GuestFeaturePlan, shell: ([String]) throws -> String) throws {
@@ -115,7 +124,7 @@ enum GuestLoginGraphics {
         let values = try shell(["settings", "get", "global", drivers])
         if managed {
             // Relinquish ownership if Android or the user has changed either list.
-            guard apps == targets && values == "angle,angle" else {
+            guard isOwnedSelection(apps: apps, values: values) else {
                 _ = try shell(["settings", "delete", "global", marker])
                 return
             }
@@ -123,20 +132,29 @@ enum GuestLoginGraphics {
                 for key in [packages, drivers, marker] {
                     _ = try shell(["settings", "delete", "global", key])
                 }
+            } else if apps != targets || values != targetValues {
+                try writeSelection(shell: shell)
+                _ = try? shell(["am", "force-stop", "com.google.android.gms"])
             }
         } else if apps == "null", values == "null" {
-            _ = try shell(["settings", "put", "global", packages, targets])
-            do {
-                _ = try shell(["settings", "put", "global", drivers, "angle,angle"])
-                _ = try shell(["settings", "put", "global", marker, "1"])
-            } catch {
-                for (key, value) in [(packages, targets), (drivers, "angle,angle")] {
-                    if (try? shell(["settings", "get", "global", key])) == value {
-                        _ = try? shell(["settings", "delete", "global", key])
-                    }
+            try writeSelection(shell: shell)
+            // Restart pre-warmed Play Services UI so WebView picks up ANGLE instead of ES 3.0.
+            _ = try? shell(["am", "force-stop", "com.google.android.gms"])
+        }
+    }
+
+    private static func writeSelection(shell: ([String]) throws -> String) throws {
+        _ = try shell(["settings", "put", "global", packages, targets])
+        do {
+            _ = try shell(["settings", "put", "global", drivers, targetValues])
+            _ = try shell(["settings", "put", "global", marker, "1"])
+        } catch {
+            for (key, value) in [(packages, targets), (drivers, targetValues)] {
+                if (try? shell(["settings", "get", "global", key])) == value {
+                    _ = try? shell(["settings", "delete", "global", key])
                 }
-                throw error
             }
+            throw error
         }
     }
 }
@@ -292,54 +310,86 @@ struct EmulatorConsoleClient {
 }
 
 final class GuestAudioSilencer {
+    struct MusicState: Equatable {
+        let muted: Bool
+        let volume: Int?
+        var isSilent: Bool { muted || volume == 0 }
+    }
+
+    private enum RestorePlan {
+        case noChange
+        case muteKey(previousVolume: Int?)
+        case stepUp(Int)
+    }
+
     private let enabled: Bool
     private let lock = NSLock()
-    private var mutedByUs: Bool?
+    private var minimizedRestore: RestorePlan?
+    private var lastAudibleVolume: Int?
+    private static let defaultAudibleVolume = 5
+    private static let maxVolumeSteps = 16
 
     init(enabled: Bool) { self.enabled = enabled }
+
+    func toggleMute(runADB: ([String]) throws -> String) throws {
+        try lock.withLock {
+            minimizedRestore = nil
+            let before = try readMusicState(runADB)
+            if !before.isSilent {
+                let saved = (before.volume ?? 0) > 0 ? before.volume! : (lastAudibleVolume ?? Self.defaultAudibleVolume)
+                _ = try muteMedia(previousVolume: before.volume, runADB: runADB)
+                lastAudibleVolume = saved
+            } else {
+                let target = lastAudibleVolume ?? Self.defaultAudibleVolume
+                try unmuteMedia(targetVolume: target, preferStepUp: before.volume == 0 && !before.muted,
+                                hasVolume: before.volume != nil, runADB: runADB)
+            }
+        }
+    }
 
     func setMinimized(_ minimized: Bool, runADB: ([String]) throws -> String) throws {
         guard enabled else { return }
         try lock.withLock {
             if minimized {
-                guard mutedByUs == nil else { return }
-                let wasMuted = try musicIsMuted(runADB)
-                if !wasMuted {
-                    do {
-                        _ = try runADB(Self.muteKeyCommand)
-                        guard try waitForMuted(true, runADB) else {
-                            throw PlayerError("Android 音量未能在最小化時靜音。")
-                        }
-                    } catch {
-                        // A failed verification may happen after Android accepted the key event.
-                        // Toggle back only when the owned operation actually changed mute state.
-                        if (try? musicIsMuted(runADB)) == true { _ = try? runADB(Self.muteKeyCommand) }
-                        throw error
-                    }
-                }
-                mutedByUs = !wasMuted
-            } else if let shouldRestore = mutedByUs {
-                guard shouldRestore else {
-                    mutedByUs = nil
+                guard minimizedRestore == nil else { return }
+                let before = try readMusicState(runADB)
+                if before.isSilent {
+                    minimizedRestore = .noChange
                     return
                 }
-                guard try musicIsMuted(runADB) else {
-                    mutedByUs = nil
+                let plan = try muteMedia(previousVolume: before.volume, runADB: runADB)
+                if let volume = before.volume, volume > 0 { lastAudibleVolume = volume }
+                minimizedRestore = plan
+            } else if let plan = minimizedRestore {
+                minimizedRestore = nil
+                switch plan {
+                case .noChange:
                     return
+                case .muteKey(let previousVolume):
+                    let current = try readMusicState(runADB)
+                    guard current.isSilent else { return }
+                    let target = previousVolume ?? lastAudibleVolume ?? Self.defaultAudibleVolume
+                    try unmuteMedia(targetVolume: target, preferStepUp: false,
+                                    hasVolume: current.volume != nil, runADB: runADB)
+                case .stepUp(let target):
+                    let current = try readMusicState(runADB)
+                    guard current.isSilent else { return }
+                    try unmuteMedia(targetVolume: target, preferStepUp: true,
+                                    hasVolume: current.volume != nil, runADB: runADB)
                 }
-                _ = try runADB(Self.muteKeyCommand)
-                guard try waitForMuted(false, runADB) else {
-                    throw PlayerError("Android 靜音狀態未能在視窗還原時恢復。")
-                }
-                mutedByUs = nil
             }
         }
     }
 
     /// Call before a user-initiated volume command so its result is never overwritten later.
-    func relinquishAutomaticRestore() { lock.withLock { mutedByUs = nil } }
+    func relinquishAutomaticRestore() { lock.withLock { minimizedRestore = nil } }
 
-    func reset() { lock.withLock { mutedByUs = nil } }
+    func reset() {
+        lock.withLock {
+            minimizedRestore = nil
+            lastAudibleVolume = nil
+        }
+    }
 
     static func parseMusicMuted(_ output: String) -> Bool? {
         let expression = try! NSRegularExpression(
@@ -351,24 +401,98 @@ final class GuestAudioSilencer {
         return output[valueRange].lowercased() == "true"
     }
 
-    private func musicIsMuted(_ runADB: ([String]) throws -> String) throws -> Bool {
+    static func parseMusicVolume(_ output: String) -> Int? {
+        let expression = try! NSRegularExpression(
+            pattern: #"(?m)^- STREAM_MUSIC:[ \t]*\r?\n(?:[ \t]+[^\r\n]*\r?\n)*?[ \t]+streamVolume:[ \t]*([0-9]+)[ \t]*\r?$"#,
+            options: [.caseInsensitive])
+        let range = NSRange(output.startIndex..., in: output)
+        guard let match = expression.firstMatch(in: output, range: range),
+              let valueRange = Range(match.range(at: 1), in: output) else { return nil }
+        return Int(output[valueRange])
+    }
+
+    private func readMusicState(_ runADB: ([String]) throws -> String) throws -> MusicState {
         // Keep the device-wide audio dump inside Android. Only the media stream
         // section is needed for this state transition and its bounded verification.
         let output = try runADB(["shell", "dumpsys audio | sed -n '/^- STREAM_MUSIC:$/,/^- /p'"])
-        guard let value = Self.parseMusicMuted(output) else {
+        guard let muted = Self.parseMusicMuted(output) else {
             throw PlayerError("無法讀取 Android 媒體靜音狀態。")
         }
-        return value
+        return MusicState(muted: muted, volume: Self.parseMusicVolume(output))
     }
 
-    private func waitForMuted(_ expected: Bool,
-                              _ runADB: ([String]) throws -> String) throws -> Bool {
-        for attempt in 0..<10 {
-            if try musicIsMuted(runADB) == expected { return true }
-            if attempt < 9 { Thread.sleep(forTimeInterval: 0.1) }
+    private func waitForSilent(_ expected: Bool, attempts: Int = 10,
+                               _ runADB: ([String]) throws -> String) throws -> MusicState? {
+        for attempt in 0..<attempts {
+            let state = try readMusicState(runADB)
+            if state.isSilent == expected { return state }
+            if attempt + 1 < attempts { Thread.sleep(forTimeInterval: 0.1) }
         }
-        return false
+        return nil
+    }
+
+    private func muteMedia(previousVolume: Int?, runADB: ([String]) throws -> String) throws -> RestorePlan {
+        do {
+            _ = try runADB(Self.muteKeyCommand)
+            // Fast path: KEYCODE_VOLUME_MUTE succeeds on standard apps; Unity/native games may swallow it.
+            let pollAttempts = previousVolume != nil ? 3 : 10
+            if try waitForSilent(true, attempts: pollAttempts, runADB) != nil {
+                return .muteKey(previousVolume: previousVolume)
+            }
+        } catch {
+            if (try? readMusicState(runADB).isSilent) == true { _ = try? runADB(Self.muteKeyCommand) }
+            throw error
+        }
+
+        // Foreground game swallowed KEYCODE_VOLUME_MUTE; step down via KEYCODE_VOLUME_DOWN,
+        // which PhoneWindowManager always routes to MediaSessionService / AudioService.
+        guard let initial = previousVolume, initial > 0 else {
+            throw PlayerError("Android 音量未能靜音。")
+        }
+        var stepped = 0
+        do {
+            while stepped < Self.maxVolumeSteps {
+                _ = try runADB(Self.volumeDownCommand)
+                stepped += 1
+                let state = try readMusicState(runADB)
+                if state.isSilent { return .stepUp(initial) }
+            }
+            throw PlayerError("Android 音量未能靜音。")
+        } catch {
+            if stepped > 0, let current = try? readMusicState(runADB).volume, current < initial {
+                let delta = min(Self.maxVolumeSteps, initial - current)
+                for _ in 0..<delta { _ = try? runADB(Self.volumeUpCommand) }
+            }
+            throw error
+        }
+    }
+
+    private func unmuteMedia(targetVolume: Int, preferStepUp: Bool, hasVolume: Bool,
+                             runADB: ([String]) throws -> String) throws {
+        let clampedTarget = max(1, min(Self.maxVolumeSteps, targetVolume))
+        if !preferStepUp {
+            _ = try runADB(Self.muteKeyCommand)
+            if try waitForSilent(false, attempts: hasVolume ? 3 : 10, runADB) != nil { return }
+        }
+        var steps = 0
+        while steps < Self.maxVolumeSteps {
+            _ = try runADB(Self.volumeUpCommand)
+            steps += 1
+            let state = try readMusicState(runADB)
+            if !state.isSilent {
+                if let volume = state.volume {
+                    if volume >= clampedTarget { return }
+                } else {
+                    return
+                }
+            }
+        }
+        guard try !readMusicState(runADB).isSilent else {
+            throw PlayerError("Android 靜音狀態未能恢復。")
+        }
     }
 
     private static let muteKeyCommand = ["shell", "input", "keyevent", "KEYCODE_VOLUME_MUTE"]
+    private static let volumeDownCommand = ["shell", "input", "keyevent", "KEYCODE_VOLUME_DOWN"]
+    private static let volumeUpCommand = ["shell", "input", "keyevent", "KEYCODE_VOLUME_UP"]
 }

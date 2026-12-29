@@ -231,7 +231,9 @@ final class SettingsModelTests: XCTestCase {
     func testGraphicsGuideUsesEffectiveCaptureAndGPU() throws {
         var settings = PlayerSettings()
         settings.profile.refreshRate = 120
-        XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "Metal + MoltenVK · 擷取 1600 × 900 · 上限 60 FPS")
+        XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "Metal + KosmicKrisp · 擷取 1600 × 900 · 上限 60 FPS")
+        let legacyJSON = Data(#""Metal + MoltenVK（遊戲穩定）""#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(PerformancePreferences.GPUBackend.self, from: legacyJSON), .metalGame)
         settings.display.enhancedGraphics = true
         settings.performance.fastGPU = false
         XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "軟體相容模式 · 擷取 2560 × 1440 · 上限 120 FPS")

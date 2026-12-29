@@ -97,6 +97,7 @@ enum CoreTestMain {
         run("manual volume", guest, guest.testManualVolumeRelinquishesAutomaticRestore)
         run("volume rollback", guest, guest.testFailedMuteVerificationRollsBackVolume)
         run("asynchronous media volume", guest, guest.testAsynchronousVolumeChangeIsPolled)
+        run("mute fallback when game swallows mute key", guest, guest.testToggleMuteAndMinimizeFallbackWhenGameSwallowsMuteKey)
         run("renderer classification", guest, guest.testRendererClassificationIdentifiesHardwareAndSoftwareRenderers)
 
         let capacity = CapacityTests()

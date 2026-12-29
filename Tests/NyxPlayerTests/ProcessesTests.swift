@@ -37,7 +37,9 @@ final class ProcessesTests: XCTestCase {
         XCTAssertEqual(env["ADB_USB"], "0")
         XCTAssertEqual(env["ADB_MDNS"], "0")
         XCTAssertEqual(env["LP_NUM_THREADS"], "4")
-        XCTAssertEqual(env["ANDROID_EMU_VK_SELECT_ICD"], "moltenvk")
+        XCTAssertNil(env["ANDROID_EMU_VK_SELECT_ICD"])
+        XCTAssertEqual(endpoints.environment(files: files, sdk: sdk, cores: 4, fastGPU: true,
+                                             gpuBackend: .metalMoltenAngle)["ANDROID_EMU_VK_SELECT_ICD"], "moltenvk")
         XCTAssertNil(endpoints.environment(files: files, sdk: sdk, cores: 4, fastGPU: true,
                                            gpuBackend: .metalKosmicAngle)["ANDROID_EMU_VK_SELECT_ICD"])
         XCTAssertEqual(endpoints.environment(files: files, sdk: sdk, cores: 2, fastGPU: false)["LP_NUM_THREADS"], "2")

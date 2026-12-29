@@ -195,7 +195,7 @@ bench_mode() {
         angle) gpu_args+=(-feature ForceANGLE) ;;
         checksum) gpu_args+=(-feature -GLPipeChecksum) ;;
         async) gpu_args+=(-feature AsyncComposeSupport) ;;
-        host|selective) export ANDROID_EMU_VK_SELECT_ICD=moltenvk; gpu_args+=(-feature -GuestAngle -feature Vulkan) ;;
+        host|selective) gpu_args+=(-feature -GuestAngle -feature Vulkan) ;;
         login) export ANDROID_EMU_VK_SELECT_ICD=moltenvk; gpu_args+=(-feature GuestAngle -feature Vulkan) ;;
         kosmic) gpu_args+=(-feature GuestAngle -feature Vulkan -feature -GLPipeChecksum) ;;
         *) echo "Unknown matrix variant: $mode" >&2; exit 2 ;;
@@ -254,9 +254,9 @@ bench_mode() {
         adb_cmd logcat -d -b main -b crash '*:E' >"$WORK/boot.log"
         if [[ "$mode" == selective || ( "$LOGIN_COMPAT" == 1 && "$mode" != software && "$mode" != login && "$mode" != kosmic ) ]]; then
             echo "Google-only ANGLE: $mode"
-            adb_cmd shell 'settings put global angle_gl_driver_selection_pkgs com.google.android.gms,com.android.vending && settings put global angle_gl_driver_selection_values angle,angle'
-            [[ $(adb_cmd shell settings get global angle_gl_driver_selection_pkgs) == com.google.android.gms,com.android.vending ]]
-            [[ $(adb_cmd shell settings get global angle_gl_driver_selection_values) == angle,angle ]]
+            adb_cmd shell 'settings put global angle_gl_driver_selection_pkgs com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview && settings put global angle_gl_driver_selection_values angle,angle,angle,angle && am force-stop com.google.android.gms'
+            [[ $(adb_cmd shell settings get global angle_gl_driver_selection_pkgs) == com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview ]]
+            [[ $(adb_cmd shell settings get global angle_gl_driver_selection_values) == angle,angle,angle,angle ]]
         fi
         adb_cmd install -r "$ROOT/dist/Nyx Player.app/Contents/Resources/Nyx-Launcher.apk"
         adb_cmd shell cmd package set-home-activity com.nyx.launcher/.HomeActivity

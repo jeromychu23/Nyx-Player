@@ -51,12 +51,12 @@ def wait_node(predicate):
 
 
 def log_errors(log):
-    pattern = re.compile('EGL_BAD_|failed to choose EGL|EGLConfig.*fail|FATAL EXCEPTION', re.I)
+    pattern = re.compile('EGL_BAD_|failed to choose EGL|EGLConfig.*fail|FATAL EXCEPTION|Internal Vulkan error|GL error: HIGH', re.I)
     return [line for line in log.splitlines() if pattern.search(line)]
 
 
 def check_errors():
-    log = subprocess.check_output(target + ['logcat', '-d', '-b', 'main', '-b', 'crash', '*:E'], timeout=25)
+    log = subprocess.check_output(target + ['logcat', '-d', '-b', 'main', '-b', 'crash', '*:W'], timeout=25)
     errors = [line for line in log_errors(log.decode(errors='replace')) if line not in boot_errors]
     if errors:
         raise RuntimeError('Post-boot EGL/crash errors: ' + '\n'.join(errors)[:700])
