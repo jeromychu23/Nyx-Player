@@ -5,19 +5,17 @@ set -euo pipefail
 # Never touches ~/Library/Application Support/Nyx Player*.
 #
 # Usage:
-#   Scripts/verify-release.sh [<path-to-.app-or-.zip>] [--require-notarized] [--smoke]
+#   Scripts/verify-release.sh [<path-to-.app-or-.zip>] [--require-notarized]
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TARGET="${ROOT}/dist/Nyx Player.app"
 REQUIRE_NOTARIZED=0
-RUN_SMOKE=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --require-notarized) REQUIRE_NOTARIZED=1; shift ;;
-        --smoke) RUN_SMOKE=1; shift ;;
         -h|--help)
-            echo "Usage: $0 [<path-to-.app-or-.zip>] [--require-notarized] [--smoke]"
+            echo "Usage: $0 [<path-to-.app-or-.zip>] [--require-notarized]"
             exit 0
             ;;
         *) TARGET="$1"; shift ;;
@@ -130,11 +128,6 @@ if [[ -n "$PLAY_IMAGES" ]]; then
     echo "  OK: Google Play arm64-v8a image(s): $(echo "$PLAY_IMAGES" | tr '\n' ' ')"
 else
     echo "  WARN: No google_apis_playstore arm64-v8a image found under $SDK"
-fi
-
-if [[ "$RUN_SMOKE" == 1 ]]; then
-    echo "==> Running isolated Play smoke check"
-    bash "$ROOT/Scripts/smoke-play.sh" "$APP"
 fi
 
 echo "VERIFY_RELEASE_OK"

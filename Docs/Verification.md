@@ -51,7 +51,7 @@ Phase 3 · 2026-12-28～29。Apple Silicon Mac、Swift 6.3.3、Go 1.27.5、Andro
 | --- | --- | --- |
 | Swift 核心 | `Scripts/test-core.sh` · [完整結果](Checks/Phase3-Swift.txt) | 77 項、3,664 個斷言、0 失敗，使用 Command Line Tools runner。核對[設定狀態表](Settings-Status.md)中的 Phase 3 原有 29 項（不含後續新增項目）：已接上 15、下次開機 10、僅設定檔 2、未開放 2 |
 | 設定視窗 | `NYX_TEST_KEYCHAIN=1 Scripts/preview-settings.sh` · [預覽結果](Checks/Phase3-Previews.txt) | 六頁與教學共七張 PNG。驗證草稿、重載、型號、模擬磁碟卸載與重掛、Retina 圖示與熱點、Host FPS 計數／閒置歸零、渲染器與 Guest Hz 顯示及隱藏 |
-| IMEI | [核心測試](../Tests/NyxPlayerTests/ConfigurationTests.swift) · [隔離鑰匙圈](../Tests/Integration/SettingsPreviews.swift) | 1,000／1,000 組通過獨立 Luhn 計算。取消覆蓋不變更原值；一般設定 JSON 和執行計畫不含號碼。用臨時帳戶實測遷移、讀取、更新與刪除；模擬拒寫、舊檔衝突與設定置換失敗。三份 Phase 3 測試輸出均未出現連續 15 位數字 |
+| IMEI | [核心測試](../Tests/NyxPlayerTests/ConfigurationTests.swift) · 隔離鑰匙圈（已封存） | 1,000／1,000 組通過獨立 Luhn 計算。取消覆蓋不變更原值；一般設定 JSON 和執行計畫不含號碼。用臨時帳戶實測遷移、讀取、更新與刪除；模擬拒寫、舊檔衝突與設定置換失敗。三份 Phase 3 測試輸出均未出現連續 15 位數字 |
 | 離線整理 | [異常路徑測試](../Tests/NyxPlayerTests/CapacityTests.swift) | 覆蓋空間邊界、兩種鎖、連結、不安全基底、轉換或比對失敗、無縮減不置換及暫存清理 |
 | Android 重開 | `Scripts/smoke-play.sh` · [雙開機結果](Checks/Phase3-Play.txt) | `PLAY_SMOKE_OK`。同一台隔離 64 GiB 裝置先以 Apple GPU（Metal）開機，整理後以 Lavapipe／SwiftShader 開機，兩次皆為 60.00 Hz，Play 商店均能保持前景 |
 | 橋接程式 | `go -C Bridge test -race -count=1 ./...`、`go -C Bridge vet ./...` | race 測試和靜態檢查均通過 |
@@ -61,7 +61,7 @@ Phase 3 · 2026-12-28～29。Apple Silicon Mac、Swift 6.3.3、Go 1.27.5、Andro
 
 ## 整理前後如何驗證
 
-[PlaySmoke](../Tests/Integration/PlaySmoke.swift) 編譯目前的 Swift runtime，載入打包版橋接程式與桌面 APK。使用專用 ADB server、console 與 gRPC 埠，先核對 AVD 路徑。測試刻意指定商店，與管理器一般啟動進入 Nyx 主頁不同。
+`PlaySmoke`（已封存）編譯當時的 Swift runtime，載入打包版橋接程式與桌面 APK。使用專用 ADB server、console 與 gRPC 埠，先核對 AVD 路徑。測試刻意指定商店，與管理器一般啟動進入 Nyx 主頁不同。
 
 1. 第一次開機核對 4 vCPU、6144 MB、2560 × 1440、360 DPI、60 Hz、MMAP、暫停與背景擷取。驗證 Google 套件的 ANGLE 設定、商店與桌面切換，記錄已安裝桌面 APK 路徑，寫入測試檔與 Android 全域設定。
 2. 關機後檢查 SDK 鎖及 discovery 記錄。用 SDK `qemu-img` 轉換、檢查並比對 QCOW2。AVD 的已配置空間由 **2,279,141,376 降至 2,227,367,936 bytes**，減少 **51,773,440 bytes**。回收量取決於磁碟內容，不是每台裝置都能縮小。

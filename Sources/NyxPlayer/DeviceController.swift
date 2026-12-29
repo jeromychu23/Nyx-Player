@@ -40,9 +40,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
     let display = AndroidDisplay()
     weak var app: PlayerController?
     private var session: Runtime?
-    #if VIDEO_BENCH
-    var benchmarkSession: Runtime? { session }
-    #endif
     private(set) var device: NSWindow?
     private(set) var settings: NSWindow?
     private var isStopping = false

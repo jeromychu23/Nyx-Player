@@ -12,4 +12,4 @@
 | 快速啟動 | `Processes.swift` 的 `QuickBootSession` 決定是否載入快照，`Runtime.swift` 負責啟動、失敗重試與關機，`Configuration.swift` 核對殘留鎖 |
 | 操控與文字輸入 | `DisplayView.swift` 接收 AppKit 事件，`GuestTextInput.swift` 管理組字，`GameInput.swift` 與 `Keymap.swift` 轉換觸點，`VideoLink.swift` 依畫面旋轉轉換座標並送至 Go Bridge |
 
-[Swift 核心測試](../../Tests/NyxPlayerTests)涵蓋模型和檔案安全；[設定預覽](../../Tests/Integration/SettingsPreviews.swift)和[開機測試](../../Tests/Integration/PlaySmoke.swift)分別檢查 Mac 端與 Android 行為。
+[Swift 核心測試](../../Tests/NyxPlayerTests)涵蓋模型、多裝置註冊表、離線壓縮與檔案安全；[Bridge 測試](../../Bridge/main_test.go)涵蓋 gRPC 串流與輸入控制。

@@ -48,9 +48,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     var isActive: Bool { selected.isActive }
     var anyActive: Bool { instances.contains(where: \.isActive) }
     var anyManagingDisk: Bool { instances.contains(where: \.isManagingDisk) }
-    #if VIDEO_BENCH
-    var benchmarkSession: Runtime? { selected.benchmarkSession }
-    #endif
 
     init(files: PlayerFiles = .local, pasteboard: NSPasteboard = .general) {
         self.files = files

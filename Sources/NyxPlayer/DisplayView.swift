@@ -22,9 +22,6 @@ private final class MetalFramePresenter {
         var height: Int = 0
         var alignedBytesPerRow: Int = 0
         var inFlightCount: Int = 0
-        #if VIDEO_BENCH
-        var frameNumber = 0
-        #endif
     }
 
     let layer = CAMetalLayer()
@@ -149,9 +146,6 @@ private final class MetalFramePresenter {
         guard let texture = buffer.makeTexture(descriptor: td, offset: 0, bytesPerRow: alignedRowBytes) else {
             return nil
         }
-        #if VIDEO_BENCH
-        VideoBench.allocatedSlot()
-        #endif
         return (buffer, texture, alignedRowBytes)
     }
 
@@ -224,9 +218,6 @@ private final class MetalFramePresenter {
             }
             lock.lock()
         }
-        #if VIDEO_BENCH
-        slots[candidate].frameNumber = VideoBench.received
-        #endif
         latestSlot = candidate
         latestWidth = width
         latestHeight = height
@@ -350,20 +341,6 @@ private final class MetalFramePresenter {
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             encoder.endEncoding()
         }
-        #if VIDEO_BENCH
-        let frame = lock.withLock { slots[slotIndex].frameNumber }
-        drawable.addPresentedHandler { drawable in
-            if drawable.presentedTime > 0 { VideoBench.presented(frame, at: drawable.presentedTime) }
-        }
-        if source != nil, let buffer = texture.buffer {
-            let offset = (texture.height / 2) * texture.bufferBytesPerRow + (texture.width / 2) * 4
-            commandBuffer.addCompletedHandler { command in
-                if command.status == .completed {
-                    VideoBench.copiedPixel(buffer.contents().load(fromByteOffset: offset, as: UInt32.self))
-                }
-            }
-        }
-        #endif
         commandBuffer.addCompletedHandler { [weak self] _ in
             self?.markSlotCompleted(slotIndex)
         }
@@ -488,9 +465,6 @@ final class AndroidDisplay: NSView {
 
     func submitFrame(bytes: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int,
                      mapping: MappedFrameBuffer?) {
-        #if VIDEO_BENCH
-        VideoBench.receivedFrame()
-        #endif
         guard let metal else {
             let data = Data(bytes: bytes, count: bytesPerRow * height)
             guard let provider = CGDataProvider(data: data as CFData),
