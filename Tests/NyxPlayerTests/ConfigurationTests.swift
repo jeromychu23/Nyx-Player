@@ -18,120 +18,22 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(profile.supported)
     }
 
-    func testIMEIValidationAndMasking() {
-        XCTAssertTrue(Profile.validIMEI("123456789012347"))
-        XCTAssertEqual(Profile.masked("123456789012347"), "•••••••••••2347")
-
-        for invalid in ["123456789012345", "", "12345678901234", "1234567890123456",
-                        "12345678901234a", "１２３４５６７８９０１２３４５"] {
-            XCTAssertFalse(Profile.validIMEI(invalid), invalid)
-            XCTAssertEqual(Profile.masked(invalid), "未設定")
-        }
-    }
-
-    func testMuMuProfileExportContainsExpectedFields() throws {
-        let data = try Profile.defaultProfile.muMuProfile(imei: "123456789012347")
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(json["vmCpuCount"] as? Int, 4)
-        XCTAssertEqual(json["vmMemoryOfMB"] as? Int, 6144)
-        XCTAssertEqual(json["framebufferWidth"] as? Int, 2560)
-        XCTAssertEqual(json["framebufferHeight"] as? Int, 1440)
-        XCTAssertEqual(json["framebufferDPI"] as? Int, 360)
-        XCTAssertEqual(json["maxFpsLimit"] as? Int, 60)
-        XCTAssertEqual(json["phonePropBrand"] as? String, "OnePlus")
-        XCTAssertEqual(json["phonePropModel"] as? String, "Ace 3")
-        XCTAssertEqual(json["phonePropIMEI"] as? String, "123456789012347")
-        XCTAssertEqual(json["gpuPropModel"] as? String, "Adreno (TM) 640")
-    }
-
-    func testMuMuProfileRejectsInvalidProfileAndIMEI() {
-        var unsupported = Profile.defaultProfile
-        unsupported.cores = 3
-        XCTAssertThrowsError(try unsupported.muMuProfile(imei: "123456789012347"))
-        XCTAssertThrowsError(try Profile.defaultProfile.muMuProfile(imei: "not-an-imei"))
-    }
-
     func testSaveUsesPrivateFilesAndInvalidStoredValuesFallBack() throws {
         let root = try TestSupport.temporaryDirectory(self)
-        let files = PlayerFiles(root: root, identifierStore: MemoryIdentifierStore())
-        try files.save(.defaultProfile, imei: "123456789012347")
+        let files = PlayerFiles(root: root)
+        try files.save(.defaultProfile)
 
         XCTAssertEqual(files.loadProfile(), .defaultProfile)
-        XCTAssertTrue(try files.loadIdentifier() == "123456789012347")
         let profileMode = try XCTUnwrap((try FileManager.default.attributesOfItem(
             atPath: files.profile.path)[.posixPermissions] as? NSNumber)?.intValue)
         XCTAssertEqual(profileMode & 0o777, 0o600)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: files.identifier.path))
 
         try Data("invalid-json".utf8).write(to: files.profile)
-        try Data("123".utf8).write(to: files.identifier)
         XCTAssertEqual(files.loadProfile(), .defaultProfile)
-        XCTAssertThrowsError(try files.loadIdentifier())
-        XCTAssertTrue(FileManager.default.fileExists(atPath: files.identifier.path))
-    }
 
-    func testGeneratedIMEIAndCancellation() throws {
-        let original = "123456789012347"
-        XCTAssertTrue(Profile.generateIMEI(replacing: original) { false } == original)
-        var confirmations = 0
-        for i in 0..<1000 {
-            let value = Profile.generateIMEI(replacing: i == 0 ? original : "") {
-                confirmations += 1
-                return true
-            }
-            XCTAssertTrue(Profile.validIMEI(value) && value.hasPrefix("00"))
-            let sum = value.reversed().enumerated().reduce(0) { total, entry in
-                let digit = entry.element.wholeNumberValue ?? 0
-                return total + (entry.offset % 2 == 0 ? digit : digit * 2 - (digit >= 5 ? 9 : 0))
-            }
-            XCTAssertTrue(sum % 10 == 0)
-            XCTAssertFalse(Profile.masked(value).contains(value))
-        }
-        XCTAssertEqual(confirmations, 1)
-        XCTAssertThrowsError(try PlayerSettings().exportMuMu(imei: "123456789012345"))
-    }
-
-    func testIdentifierMigrationAndRollback() throws {
-        let root = try TestSupport.temporaryDirectory(self)
-        let store = MemoryIdentifierStore()
-        let files = PlayerFiles(root: root, identifierStore: store)
-        let legacy = "123456789012345" // A v1 value without a valid checksum must not be discarded.
-        let next = Profile.generateIMEI(replacing: "") { false }
-        try PlayerFiles.privateWrite(Data(legacy.utf8), to: files.identifier)
-        store.denyWrite = true
-        XCTAssertThrowsError(try files.loadIdentifier())
-        XCTAssertTrue(try Data(contentsOf: files.identifier) == Data(legacy.utf8))
-        store.denyWrite = false
-        XCTAssertTrue(try files.loadIdentifier() == legacy)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: files.identifier.path))
-        XCTAssertThrowsError(try files.saveSettings(PlayerSettings(), imei: legacy))
-        try files.saveSettings(PlayerSettings(), imei: next)
-        XCTAssertTrue(try files.loadIdentifier() == next)
-        try PlayerFiles.privateWrite(Data(legacy.utf8), to: files.identifier)
-        XCTAssertThrowsError(try files.loadIdentifier())
-        XCTAssertTrue(store.read() == next)
-        XCTAssertTrue(try Data(contentsOf: files.identifier) == Data(legacy.utf8))
-        try PlayerFiles.privateWrite(Data(next.utf8), to: files.identifier)
-        XCTAssertTrue(try files.loadIdentifier() == next)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: files.identifier.path))
-        let document = try Data(contentsOf: files.settingsURL)
-        XCTAssertFalse(String(decoding: document, as: UTF8.self).contains(next))
-        let plan = try files.loadSettings().runtimePlan
-        XCTAssertFalse(String(reflecting: plan).contains(next))
-
-        store.denyWrite = true
-        var change = PlayerSettings()
-        change.device.name = "New"
-        XCTAssertThrowsError(try files.saveSettings(change, imei: ""))
-        XCTAssertTrue(try Data(contentsOf: files.settingsURL) == document)
-        store.denyWrite = false
         let directory = root.appendingPathComponent("not-a-file")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        XCTAssertThrowsError(try files.saveDocument(document, to: directory, imei: ""))
-        XCTAssertTrue(try files.loadIdentifier() == next)
-        try files.saveSettings(change, imei: "")
-        XCTAssertTrue(try files.loadIdentifier().isEmpty)
-        XCTAssertEqual(try files.loadSettings(), change)
+        XCTAssertThrowsError(try files.saveDocument(Data("{}".utf8), to: directory))
     }
 
     func testSDKSelectionRejectsWrongLabelsAndHonorsImagePin() throws {

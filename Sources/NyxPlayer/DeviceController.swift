@@ -19,7 +19,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
     var profile: Profile { session?.profile ?? preferences.profile }
     var screen: ScreenSpec { session?.plan.screen ?? preferences.display.selection }
     var managerName: String { preferences.device.name }
-    var imageKind: SystemImageKind { record.imageKind }
     private(set) var settingsLoadError: String?
     @Published var status = "未開機"
     @Published var busy = false
@@ -57,11 +56,9 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         self.pasteboard = pasteboard
         self.app = app
         do {
-            var loaded = try settingsFiles.loadSettings()
-            loaded.imageKind = record.imageKind
-            self.preferences = loaded
+            self.preferences = try settingsFiles.loadSettings()
         } catch {
-            self.preferences = PlayerSettings(profile: settingsFiles.loadProfile(), imageKind: record.imageKind)
+            self.preferences = PlayerSettings(profile: settingsFiles.loadProfile())
             self.settingsLoadError = "無法讀取「\(record.name)」的設定，已保留原檔並暫停啟動。請還原有效的設定檔後重試。\n\(error.localizedDescription)"
         }
         super.init()
@@ -82,7 +79,7 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
             root = try StorageLocation.resolve(configuredPath: record.storagePath,
                                                fallbackRoot: files.root)
         }
-        return PlayerFiles(root: root, avdName: record.avdName, identifierStore: files.identifierStore)
+        return PlayerFiles(root: root, avdName: record.avdName)
     }
 
     func refreshRecord(_ updated: DeviceRecord) {
@@ -161,14 +158,10 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
             settings.makeKeyAndOrderFront(nil)
             return
         }
-        let imei: String
-        do { imei = try files.loadIdentifier() }
-        catch { alert(error.localizedDescription); return }
         let size = NSSize(width: 500, height: tab.height)
         let window = makeWindow(managerName + " - " + tab.rawValue, size: size, resizable: false)
         window.styleMask.remove(.miniaturizable)
-        let host = NSHostingView(rootView: SettingsView(device: self, initial: preferences,
-                                                        imei: imei, initialTab: tab))
+        let host = NSHostingView(rootView: SettingsView(device: self, initial: preferences, initialTab: tab))
         host.sizingOptions = []
         host.safeAreaRegions = []
         window.contentView = host
@@ -188,11 +181,8 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         window.setFrame(frame, display: true)
     }
 
-    func saveSettings(_ incoming: PlayerSettings, imei: String, storage: StorageOperation = .select) throws {
+    func saveSettings(_ incoming: PlayerSettings, storage: StorageOperation = .select) throws {
         var draft = incoming
-        guard draft.imageKind == record.imageKind else {
-            throw PlayerError("裝置的系統映像類型建立後不可變更。請另行建立新裝置。")
-        }
         if !record.isPrimary {
             draft.global.customDirectory = nil
         }
@@ -200,15 +190,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         guard !isManagingDisk else { throw PlayerError("正在處理裝置磁碟，請稍候。") }
         let switching = record.isPrimary && draft.global.customDirectory != preferences.global.customDirectory
         guard !switching || !isActive else { throw PlayerError("請先將 Android 完整關機，再切換儲存位置。") }
-        guard imei.isEmpty || Profile.validIMEI(imei) else { throw PlayerError(Profile.imeiHint) }
-        if imei.isEmpty, try !files.loadIdentifier().isEmpty {
-            let prompt = NSAlert()
-            prompt.messageText = "清除已儲存的 IMEI？"
-            prompt.informativeText = "清除後，這台裝置的設定將不再保留原號碼。"
-            prompt.addButton(withTitle: "取消")
-            prompt.addButton(withTitle: "清除並儲存").hasDestructiveAction = true
-            guard prompt.runModal() == .alertSecondButtonReturn else { return }
-        }
         try app?.validateBossKey(for: draft)
         if switching, let path = draft.global.customDirectory {
             let target = URL(fileURLWithPath: path, isDirectory: true)
@@ -222,12 +203,12 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
                 manageDisk("複製裝置中") {
                     try StorageLocation.migrate(from: source, to: target, avdName: self.record.avdName)
                 } completion: { [self] _ in
-                    try commitSettings(draft, imei: imei)
+                    try commitSettings(draft)
                 }
                 return
             }
         }
-        try commitSettings(draft, imei: imei)
+        try commitSettings(draft)
     }
 
     func syncAppGlobalPreferences(from source: GlobalPreferences) {
@@ -241,8 +222,8 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         applyHostSettings()
     }
 
-    private func commitSettings(_ draft: PlayerSettings, imei: String) throws {
-        try files.saveSettings(draft, imei: imei)
+    private func commitSettings(_ draft: PlayerSettings) throws {
+        try files.saveSettings(draft)
         if preferences.global.customDirectory != draft.global.customDirectory { report = nil }
         settingsLoadError = nil
         preferences = draft
@@ -297,34 +278,14 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
     func compactDisk() throws {
         guard !isActive, !isManagingDisk else { throw PlayerError("請等 Android 完全關機後再整理。") }
         let target = try deviceFiles()
-        let kind = record.imageKind
         manageDisk("整理磁碟中") {
-            try DiskCompactor.compact(target, sdk: AndroidSDK.locate(files: target, kind: kind))
+            try DiskCompactor.compact(target, sdk: AndroidSDK.locate(files: target))
         } completion: { saved in
             let result = NSAlert()
             result.messageText = "磁碟整理完成"
             result.informativeText = saved > 0
                 ? "已釋放 \(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file)) 的 Mac 磁碟空間。"
                 : "沒有可回收的空間，已保留原檔。"
-            result.runModal()
-        }
-    }
-
-    func resetSystemDiskOverlay() throws {
-        guard record.imageKind.allowsDeveloperPrivileges else {
-            throw PlayerError("Google Play 映像不支援可寫系統磁碟或差異層還原。")
-        }
-        guard !isActive, !isManagingDisk else { throw PlayerError("請等裝置完全關機後再還原系統磁碟。") }
-        let target = try deviceFiles()
-        let kind = record.imageKind
-        manageDisk("還原系統磁碟中") {
-            try SystemDiskOverlay.reset(target, imageKind: kind)
-        } completion: { freed in
-            let result = NSAlert()
-            result.messageText = "系統磁碟差異層已還原"
-            result.informativeText = freed > 0
-                ? "已清除系統分割區寫入差異（釋放 \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))），已保留安裝的 App 與使用者資料。"
-                : "目前沒有系統磁碟寫入差異，系統分割區已是初始狀態。"
             result.runModal()
         }
     }
@@ -375,7 +336,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         }
         do {
             var stored = try files.loadSettings()
-            stored.imageKind = record.imageKind
             if let shared = app?.primary.preferences.global, !record.isPrimary {
                 stored.global.bossKey = shared.bossKey
                 stored.global.customCursor = shared.customCursor
@@ -590,10 +550,6 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
     }
 
     func search() {
-        guard imageKind.supportsPlayStore else {
-            showHint("開發者映像不含 Google Play 商店。")
-            return
-        }
         let alert = NSAlert()
         alert.messageText = "搜尋 Google Play"
         alert.informativeText = "輸入想要安裝的應用程式名稱。"

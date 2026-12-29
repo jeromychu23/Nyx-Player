@@ -2,12 +2,9 @@ import SwiftUI
 
 struct DevicePanel: View {
     @Binding var device: DevicePreferences
-    @Binding var identifier: String
-    let perform: SettingsHandler
-    @State private var reveal = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             SettingRow("裝置名稱", .name) {
                 TextField("裝置名稱", text: $device.name)
             }
@@ -39,44 +36,16 @@ struct DevicePanel: View {
                     modelField("入網型號", $device.customCode)
                 }
             }.padding(.leading, 140)
-            SettingNote("型號用於裝置名稱與匯出，不改寫 Play 映像的系統型號。")
+            SettingNote("型號用於設定 AVD 與 Android 顯示名稱，不改寫 Play 映像的系統型號。")
                 .padding(.leading, 140)
-            SettingRow("IMEI 編碼", .imei) {
-                HStack(spacing: 3) {
-                    if reveal {
-                        TextField("輸入 15 位數字", text: $identifier).accessibilityLabel("IMEI 編碼")
-                    } else {
-                        SecureField("輸入 15 位數字", text: $identifier).accessibilityLabel("IMEI 編碼")
-                    }
-                    SymbolButton(reveal ? "eye.slash" : "eye", reveal ? "隱藏 IMEI" : "顯示 IMEI", size: 12, width: 20) {
-                        reveal.toggle()
-                    }
-                    SymbolButton("arrow.clockwise", "重新產生測試 IMEI", size: 12, width: 20) {
-                        perform(.regenerateIMEI)
-                    }
-                }
-            }
             SettingRow("手機號碼", .phone) {
-                TextField("選填，請使用測試號碼", text: $device.phone)
-                    .help("下次啟動傳給 Android 模擬器，不會匯出，也無法接收真實簡訊。")
-            }
-            SettingRow("GPU 型號", .gpu) {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 12) {
-                        SettingPicker("GPU 型號", $device.gpu, DevicePreferences.GPU.allCases) {
-                            $0.rawValue
-                        }.frame(width: 98)
-                        if device.gpu == .medium {
-                            Text(device.gpuLabel).foregroundStyle(Color.secondaryLabel)
-                        } else {
-                            TextField("GPU 型號", text: $device.customGPU)
-                        }
-                    }
-                    SettingNote("僅供匯出。實際渲染器請看右上角「系統資訊」。")
+                    TextField("選填，請使用測試號碼", text: $device.phone)
+                    SettingNote("下次啟動傳給模擬器，無法接收真實簡訊。")
                 }
             }
         }
-        .padding(.top, 14)
+        .padding(.top, 18)
         .textFieldStyle(SettingFieldStyle())
     }
 

@@ -24,13 +24,11 @@ swiftc \
     -emit-module-path "$module_directory/NyxPlayer.swiftmodule" \
     -o "$module_directory/libNyxPlayer.dylib" \
     "$project_root/Sources/NyxPlayer/Configuration.swift" \
-    "$project_root/Sources/NyxPlayer/IdentifierStore.swift" \
     "$project_root/Sources/NyxPlayer/SettingsModel.swift" \
     "$project_root/Sources/NyxPlayer/GuestFeatures.swift" \
     "$project_root/Sources/NyxPlayer/StorageCapacity.swift" \
     "$project_root/Sources/NyxPlayer/StorageLocation.swift" \
     "$project_root/Sources/NyxPlayer/DiskCompactor.swift" \
-    "$project_root/Sources/NyxPlayer/SystemDiskOverlay.swift" \
     "$project_root/Sources/NyxPlayer/DeviceRegistry.swift" \
     "$project_root/Sources/NyxPlayer/Processes.swift" \
     "$project_root/Sources/NyxPlayer/VideoLink.swift" \
@@ -47,7 +45,6 @@ swiftc \
     -o "$build_root/nyx-player-core-tests" \
     "$project_root/Tests/NyxPlayerTests/TestCompatibility.swift" \
     "$project_root/Tests/NyxPlayerTests/TestSupport.swift" \
-    "$project_root/Tests/NyxPlayerTests/MemoryIdentifierStore.swift" \
     "$project_root/Tests/NyxPlayerTests/ConfigurationTests.swift" \
     "$project_root/Tests/NyxPlayerTests/ProcessesTests.swift" \
     "$project_root/Tests/NyxPlayerTests/VideoAndCommandTests.swift" \

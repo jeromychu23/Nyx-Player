@@ -1,32 +1,25 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var device: DeviceController
     @State private var draft: PlayerSettings
-    @State private var identifier: String
     @State private var tab = SettingsTab.device
     @State private var showSystemInfo = false
     @State private var showGuide = false
     @State private var storageOperation: StorageOperation = .select
     private let initial: PlayerSettings
-    private let initialIMEI: String
 
-    init(device: DeviceController, initial: PlayerSettings, imei: String, initialTab: SettingsTab = .device) {
+    init(device: DeviceController, initial: PlayerSettings, initialTab: SettingsTab = .device) {
         self.device = device
         self.initial = initial
-        self.initialIMEI = imei
         _tab = State(initialValue: initialTab)
         _draft = State(initialValue: initial)
-        _identifier = State(initialValue: imei)
     }
 
-    init(player: PlayerController, initial: PlayerSettings, imei: String, initialTab: SettingsTab = .device) {
-        self.init(device: player.selected, initial: initial, imei: imei, initialTab: initialTab)
+    init(player: PlayerController, initial: PlayerSettings, initialTab: SettingsTab = .device) {
+        self.init(device: player.selected, initial: initial, initialTab: initialTab)
     }
-
-    private var invalidIMEI: Bool { !identifier.isEmpty && !Profile.validIMEI(identifier) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,7 +28,7 @@ struct SettingsView: View {
             Group {
                 switch tab {
                 case .device:
-                    DevicePanel(device: $draft.device, identifier: $identifier, perform: perform)
+                    DevicePanel(device: $draft.device)
                 case .display:
                     DisplayPanel(display: $draft.display, perform: perform)
                 case .performance:
@@ -43,8 +36,7 @@ struct SettingsView: View {
                 case .data:
                     DataPanel(device: device, global: $draft.global, operation: $storageOperation, perform: perform)
                 case .developer:
-                    DeveloperPanel(device: device, developer: $draft.developer, imageKind: draft.imageKind,
-                                   onResetOverlay: resetOverlay)
+                    DeveloperPanel(developer: $draft.developer)
                 case .global:
                     GlobalPanel(global: $draft.global, isPrimary: device.record.isPrimary,
                                 isActive: device.isActive, operation: storageOperation, perform: perform)
@@ -63,7 +55,7 @@ struct SettingsView: View {
                     .padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
         }
-        .onChange(of: draft != initial || identifier != initialIMEI) { _, changed in
+        .onChange(of: draft != initial) { _, changed in
             device.markSettingsEdited(changed)
         }
         .preferredColorScheme(.dark)
@@ -124,31 +116,22 @@ struct SettingsView: View {
 
     private var footer: some View {
         HStack(spacing: 9) {
-            if invalidIMEI {
-                Text("裝置：" + Profile.imeiHint)
+            if tab == .performance {
+                Button("恢復預設") {
+                    draft.profile = .defaultProfile
+                    draft.performance = PerformancePreferences()
+                }
+            }
+            if device.record.isPrimary && draft.global.customDirectory != initial.global.customDirectory {
+                Text("儲存後切換裝置，原資料會保留")
                     .font(.system(size: 11)).foregroundStyle(.orange)
-            } else if tab == .device {
-                Button("匯出 MuMu 設定檔…", action: export).disabled(!Profile.validIMEI(identifier))
-                Text("IMEI 存於鑰匙圈，不傳入 Android")
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
-            } else {
-                if tab == .performance {
-                    Button("恢復預設") {
-                        draft.profile = .defaultProfile
-                        draft.performance = PerformancePreferences()
-                    }
-                }
-                if device.record.isPrimary && draft.global.customDirectory != initial.global.customDirectory {
-                    Text("儲存後切換裝置，原資料會保留")
-                        .font(.system(size: 11)).foregroundStyle(.orange)
-                } else if [.display, .performance, .developer].contains(tab) {
-                    Label("標記項目於下次開機套用", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
+            } else if [.device, .display, .performance, .developer].contains(tab) {
+                Label("標記項目於下次開機套用", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             Button("取消") { device.closeSettings() }.keyboardShortcut(.cancelAction)
-            Button("儲存", action: save).keyboardShortcut(.defaultAction).disabled(invalidIMEI)
+            Button("儲存", action: save).keyboardShortcut(.defaultAction)
         }
         .padding(.horizontal, 16).frame(height: 42)
         .background(Color.white.opacity(0.025))
@@ -170,25 +153,12 @@ struct SettingsView: View {
                 prompt.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
                 guard prompt.runModal() == .alertFirstButtonReturn else { return }
             }
-            try device.saveSettings(draft, imei: identifier, storage: storageOperation)
+            try device.saveSettings(draft, storage: storageOperation)
         }
         catch { device.alert(error.localizedDescription) }
     }
 
-    private func resetOverlay() {
-        guard draft.imageKind.allowsDeveloperPrivileges else { return }
-        let prompt = NSAlert()
-        prompt.messageText = "還原系統磁碟差異層？"
-        prompt.informativeText = "將刪除對 /system 與 /vendor 所做的寫入差異，恢復映像原始系統分割區；已安裝的 App 與使用者資料會保留。快速啟動快照也會清除。"
-        prompt.addButton(withTitle: "取消")
-        prompt.addButton(withTitle: "立即還原").hasDestructiveAction = true
-        guard prompt.runModal() == .alertSecondButtonReturn else { return }
-        do { try device.resetSystemDiskOverlay() }
-        catch { device.alert(error.localizedDescription) }
-    }
-
     private func perform(_ action: SettingsAction) {
-        guard action.feature.support(for: draft.imageKind) != .locked else { return }
         switch action {
         case .revealStorage:
             do { NSWorkspace.shared.activateFileViewerSelecting([try device.deviceFiles().avd]) }
@@ -203,15 +173,6 @@ struct SettingsView: View {
             panel.prompt = "選取"
             panel.message = "選擇既有 Nyx 裝置，或選擇要存放新裝置的資料夾。"
             if panel.runModal() == .OK, let url = panel.url { chooseStorage(url) }
-        case .regenerateIMEI:
-            identifier = Profile.generateIMEI(replacing: identifier) {
-                let prompt = NSAlert()
-                prompt.messageText = "以測試 IMEI 取代目前的號碼？"
-                prompt.informativeText = "只修改草稿。按「儲存」才會更新鑰匙圈。"
-                prompt.addButton(withTitle: "取消")
-                prompt.addButton(withTitle: "重新產生").hasDestructiveAction = true
-                return prompt.runModal() == .alertSecondButtonReturn
-            }
         case .compactDisk:
             guard draft.global.customDirectory == device.preferences.global.customDirectory else { return }
             let prompt = NSAlert()
@@ -258,17 +219,6 @@ struct SettingsView: View {
         }
         draft.global.customDirectory = child.path
     }
-
-    private func export() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "Nyx-MuMu.private.json"
-        panel.message = "匯出檔包含完整 IMEI，請妥善保管。這項操作不會修改 MuMu 裝置。"
-        if panel.runModal() == .OK, let url = panel.url {
-            do { try PlayerFiles.privateWrite(draft.exportMuMu(imei: identifier), to: url) }
-            catch { device.alert(error.localizedDescription) }
-        }
-    }
 }
 
 struct GraphicsGuide: View {
@@ -309,7 +259,6 @@ private struct SystemInformation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("系統資訊").font(.headline)
-            row("系統映像類型", device.imageKind.displayName)
             row("系統版本", device.report.map { "Android " + $0.os } ?? "開機後顯示")
             row("映像型號", device.report?.model ?? "—")
             row("顯示模式", device.report?.displayMode ?? "—")
@@ -322,16 +271,11 @@ private struct SystemInformation: View {
             }
             row("Android 儲存空間", device.report?.storage?.summary ?? "—")
             row("本機 ADB 連接埠", device.report.map { String($0.transportPort) } ?? "—")
-            if device.imageKind.supportsPlayStore {
-                row("Google Play 商店與服務", device.ready ? "已啟用" : "開機後檢查")
-            } else {
-                row("ADB Root", device.ready ? (device.report?.rootActive == true ? "已啟用" : "未啟用") : "開機後顯示")
-                row("系統磁碟", device.ready ? (device.report?.writableSystem == true ? "可寫（差異層）" : "唯讀") : "開機後顯示")
-            }
+            row("Google Play 商店與服務", device.ready ? "已啟用" : "開機後檢查")
             Divider()
-            Text(device.ready ? "以上資料由 Android 回報。\(device.imageKind.supportsPlayStore ? "登入與下載由 Google Play 處理。" : "此為獨立開發者映像，與 Google Play 裝置完全隔離。")" :
+            Text(device.ready ? "以上資料由 Android 回報。登入與下載由 Google Play 處理。" :
                     "開機後讀取系統資訊，關機時保留最近一次的回報。")
-            Text("循環箭頭表示下次開機套用。灰色控制項於目前映像未開放。")
+            Text("循環箭頭表示下次開機套用。")
             ForEach(device.report?.warnings ?? [], id: \.self) { Text($0).foregroundStyle(.orange) }
         }
         .lineSpacing(2).font(.system(size: 12)).foregroundStyle(Color.secondaryLabel)

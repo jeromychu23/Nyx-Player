@@ -17,11 +17,11 @@ enum SettingsTab: String, CaseIterable, Codable {
 
     var height: CGFloat {
         switch self {
-        case .device: return 472
+        case .device: return 392
         case .display: return 505
         case .performance: return 666
         case .data: return 466
-        case .developer: return 496
+        case .developer: return 296
         case .global: return 430
         }
     }
@@ -59,7 +59,6 @@ struct Handset: Equatable, Hashable {
 
 struct DevicePreferences: Codable, Equatable {
     enum ModelSource: String, Codable, CaseIterable { case preset = "預設型號", custom = "自訂型號" }
-    enum GPU: String, Codable, CaseIterable { case medium = "中配", custom = "自訂" }
     var name = Profile.name
     var source = ModelSource.preset
     var presetCode: String? // Absent in early v1 documents.
@@ -67,8 +66,6 @@ struct DevicePreferences: Codable, Equatable {
     var customModel = Profile.model
     var customCode = Profile.modelNumber
     var phone = ""
-    var gpu = GPU.medium
-    var customGPU = Profile.gpu
     var handset: Handset {
         if source == .custom { return Handset(brand: customBrand, model: customModel, code: customCode) }
         return Handset.presets.first { $0.code == presetCode } ?? .standard
@@ -76,7 +73,6 @@ struct DevicePreferences: Codable, Equatable {
     var brand: String { handset.brand }
     var model: String { handset.model }
     var code: String { handset.code }
-    var gpuLabel: String { gpu == .medium ? Profile.gpu : customGPU }
 }
 
 struct ScreenSpec: Codable, Equatable, Hashable {
@@ -163,9 +159,6 @@ struct DeveloperPreferences: Codable, Equatable {
     enum Cutout: String, Codable, CaseIterable {
         case none = "無瀏海", corner = "角落瀏海", centered = "中央瀏海"
     }
-    enum SystemDisk: String, Codable { case readOnly, writable }
-    var requestRoot = false
-    var systemDisk = SystemDisk.readOnly
     var cutout = Cutout.none
     var preferADB5555 = true
 }
@@ -182,7 +175,6 @@ struct GlobalPreferences: Codable, Equatable {
 /// The editable document expresses user intent. Only the allowlisted runtimePlan can reach the emulator.
 struct PlayerSettings: Codable, Equatable {
     var version = 1
-    var imageKind = SystemImageKind.playStore
     var device = DevicePreferences()
     var display = DisplayPreferences()
     var performance = PerformancePreferences()
@@ -190,8 +182,7 @@ struct PlayerSettings: Codable, Equatable {
     var global = GlobalPreferences()
     var profile = Profile.defaultProfile
 
-    init(profile: Profile = .defaultProfile, imageKind: SystemImageKind = .playStore) {
-        self.imageKind = imageKind
+    init(profile: Profile = .defaultProfile) {
         self.profile = profile
         if profile.cores != 4 || profile.memoryGB != 6 { performance.level = .custom }
     }
@@ -199,7 +190,6 @@ struct PlayerSettings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decode(Int.self, forKey: .version)
-        imageKind = try c.decodeIfPresent(SystemImageKind.self, forKey: .imageKind) ?? .playStore
         device = try c.decode(DevicePreferences.self, forKey: .device)
         display = try c.decode(DisplayPreferences.self, forKey: .display)
         performance = try c.decode(PerformancePreferences.self, forKey: .performance)
@@ -227,7 +217,6 @@ struct PlayerSettings: Codable, Equatable {
             throw PlayerError("找不到預設手機型號，請檢查設定檔版本。")
         }
         try device.handset.validate()
-        guard checked(device.gpuLabel) else { throw PlayerError("GPU 名稱不可空白或超過 64 個字元。") }
         guard device.phone.count <= 32, device.phone.allSatisfy({ "0123456789+ -()".contains($0) }) else {
             throw PlayerError("請檢查手機號碼的格式。")
         }
@@ -238,11 +227,6 @@ struct PlayerSettings: Codable, Equatable {
         if let path = global.customDirectory, !path.hasPrefix("/") || !checked(path, max: 4096) {
             throw PlayerError("請選擇有效的本機目錄。")
         }
-        if !imageKind.allowsDeveloperPrivileges {
-            guard !developer.requestRoot, developer.systemDisk == .readOnly else {
-                throw PlayerError("Google Play 映像僅支援未取得 Root 的唯讀系統磁碟。")
-            }
-        }
     }
 
     var runtimePlan: RuntimePlan {
@@ -252,32 +236,10 @@ struct PlayerSettings: Codable, Equatable {
                                              muteWhenMinimized: performance.muteWhenMinimized,
                                              fastGPU: performance.fastGPU,
                                              gpuBackend: performance.gpuBackend)
-            let enableRoot = imageKind.allowsDeveloperPrivileges && developer.requestRoot
-            let writableSystem = imageKind.allowsDeveloperPrivileges && developer.systemDisk == .writable
-            return try RuntimePlan(profile: profile, handset: device.handset, screen: display.selection, guest: guest,
-                                   preferADB5555: developer.preferADB5555,
-                                   enhancedGraphics: display.enhancedGraphics, quickBoot: performance.quickBoot,
-                                   imageKind: imageKind, enableRoot: enableRoot,
-                                   writableSystemDisk: writableSystem)
+            return RuntimePlan(profile: profile, handset: device.handset, screen: display.selection, guest: guest,
+                               preferADB5555: developer.preferADB5555,
+                               enhancedGraphics: display.enhancedGraphics, quickBoot: performance.quickBoot)
         }
-    }
-
-    func exportMuMu(imei: String) throws -> Data {
-        try validate()
-        let base = try profile.muMuProfile(imei: imei)
-        var fields = try JSONSerialization.jsonObject(with: base) as? [String: Any] ?? [:]
-        let screen = display.selection
-        fields["vmName"] = device.name
-        fields["phonePropBrand"] = device.brand
-        fields["phonePropModel"] = device.model
-        fields["phonePropMiit"] = device.code
-        fields["gpuPropModel"] = device.gpuLabel
-        if device.gpu == .custom { fields.removeValue(forKey: "gpuPropType") }
-        fields["framebufferWidth"] = screen.width
-        fields["framebufferHeight"] = screen.height
-        fields["framebufferDPI"] = screen.dpi
-        fields["fpsShowEnable"] = display.showFPS
-        return try JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys])
     }
 }
 
@@ -289,28 +251,6 @@ struct RuntimePlan: Equatable, CustomStringConvertible {
     let preferADB5555: Bool
     let enhancedGraphics: Bool
     let quickBoot: Bool
-    let imageKind: SystemImageKind
-    let enableRoot: Bool
-    let writableSystemDisk: Bool
-
-    init(profile: Profile, handset: Handset, screen: ScreenSpec, guest: GuestFeaturePlan,
-         preferADB5555: Bool, enhancedGraphics: Bool, quickBoot: Bool,
-         imageKind: SystemImageKind = .playStore,
-         enableRoot: Bool = false, writableSystemDisk: Bool = false) throws {
-        if !imageKind.allowsDeveloperPrivileges && (enableRoot || writableSystemDisk) {
-            throw PlayerError("Google Play 映像嚴格禁止 Root 權限或可寫系統磁碟。")
-        }
-        self.profile = profile
-        self.handset = handset
-        self.screen = screen
-        self.guest = guest
-        self.preferADB5555 = preferADB5555
-        self.enhancedGraphics = enhancedGraphics
-        self.quickBoot = quickBoot
-        self.imageKind = imageKind
-        self.enableRoot = imageKind.allowsDeveloperPrivileges && enableRoot
-        self.writableSystemDisk = imageKind.allowsDeveloperPrivileges && writableSystemDisk
-    }
 
     /// Align guest VSync with the host capture budget to avoid redundant guest rendering.
     var effectiveRefreshRate: Int {
@@ -324,44 +264,38 @@ struct RuntimePlan: Equatable, CustomStringConvertible {
     }
 
     var description: String {
-        "\(profile.cores) vCPU, \(screen.dimensions)@\(effectiveRefreshRate)Hz, \(guest.emulatorGPU), \(imageKind.rawValue)"
+        "\(profile.cores) vCPU, \(screen.dimensions)@\(effectiveRefreshRate)Hz, \(guest.emulatorGPU)"
     }
 }
 
 enum SettingsFeature: String, CaseIterable {
     enum Support: String, Codable {
-        case live = "已接上", reboot = "下次開機", profileOnly = "僅設定檔"
-        case locked = "未開放"
+        case live = "已接上", reboot = "下次開機"
     }
 
-    case name, model, imei, generateIMEI, phone, gpu
+    case name, model, phone
     case screen, otherScreens, showFPS, autoRotate, enhancedGraphics, graphicsGuide
     case resources, fastGPU, refreshRate, throttleInBackground, muteWhenMinimized, quickBoot
     case diskUsage, compactDisk, revealStorage
-    case root, systemDisk, cutout, preferADB5555
+    case cutout, preferADB5555
     case customDirectory, bossKey, customCursor, preventAppNap, exitPolicy
 
-    var support: Support { support(for: .playStore) }
-
-    func support(for imageKind: SystemImageKind) -> Support {
+    var support: Support {
         switch self {
         case .name, .diskUsage, .revealStorage, .exitPolicy, .showFPS, .autoRotate, .throttleInBackground,
              .muteWhenMinimized, .bossKey, .customCursor, .preventAppNap, .customDirectory,
-             .compactDisk, .generateIMEI, .graphicsGuide: return .live
+             .compactDisk, .graphicsGuide: return .live
         case .resources, .refreshRate, .screen, .otherScreens, .enhancedGraphics, .fastGPU, .phone,
              .cutout, .preferADB5555, .model, .quickBoot: return .reboot
-        case .imei, .gpu: return .profileOnly
-        case .root, .systemDisk: return imageKind.allowsDeveloperPrivileges ? .reboot : .locked
         }
     }
 }
 
 enum SettingsAction: String, CaseIterable {
-    case regenerateIMEI, showGraphicsGuide, compactDisk, revealStorage, chooseDirectory
+    case showGraphicsGuide, compactDisk, revealStorage, chooseDirectory
 
     var feature: SettingsFeature {
         switch self {
-        case .regenerateIMEI: return .generateIMEI
         case .showGraphicsGuide: return .graphicsGuide
         case .compactDisk: return .compactDisk
         case .revealStorage: return .revealStorage
@@ -372,7 +306,7 @@ enum SettingsAction: String, CaseIterable {
 
 protocol SettingsBackend {
     func loadSettings() throws -> PlayerSettings
-    func saveSettings(_ settings: PlayerSettings, imei: String) throws
+    func saveSettings(_ settings: PlayerSettings) throws
     func allocatedDeviceBytes() throws -> Int64
 }
 
@@ -395,11 +329,11 @@ extension PlayerFiles: SettingsBackend {
         return settings
     }
 
-    func saveSettings(_ settings: PlayerSettings, imei: String) throws {
+    func saveSettings(_ settings: PlayerSettings) throws {
         try settings.validate()
         try prepare()
         _ = try loadSettings() // Never replace an unreadable or newer schema with defaults.
-        try saveDocument(JSONEncoder().encode(settings), to: settingsURL, imei: imei)
+        try saveDocument(JSONEncoder().encode(settings), to: settingsURL)
     }
 
     func allocatedDeviceBytes() throws -> Int64 {

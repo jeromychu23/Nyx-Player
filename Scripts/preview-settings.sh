@@ -8,6 +8,7 @@ sources=()
 for file in Sources/NyxPlayer/*.swift; do
     [[ "$file" = */main.swift ]] || sources+=("$file")
 done
+cp Assets/Preview.png Assets/Mark.png Assets/MoonlitSanctuary.png "$temp/"
 swiftc -parse-as-library -o "$temp/SettingsPreviews" "${sources[@]}" \
-    Tests/NyxPlayerTests/MemoryIdentifierStore.swift Tests/Integration/SettingsPreviews.swift
+    Tests/Integration/SettingsPreviews.swift
 "$temp/SettingsPreviews" "${1:-$PWD/.build/previews}"

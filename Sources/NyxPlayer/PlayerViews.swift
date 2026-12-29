@@ -103,12 +103,10 @@ struct ManagerView: View {
                 .allowsHitTesting(false)
                 HStack(spacing: 2) {
                     Spacer()
-                    SymbolButton("plus", "新增裝置（Google Play 或開發者）") { player.showingCreateSheet = true }
+                    SymbolButton("plus", "新增 Android 裝置") { player.showingCreateSheet = true }
                     SymbolButton("folder.badge.plus", "加入既有裝置資料夾") { player.promptAttachExisting() }
                     SymbolButton("person", "Android 帳戶") { player.selected.navigate(.accounts) }
-                    if player.selected.imageKind.supportsPlayStore {
-                        SymbolButton("magnifyingglass", "搜尋 Google Play") { player.selected.search() }
-                    }
+                    SymbolButton("magnifyingglass", "搜尋 Google Play") { player.selected.search() }
                     SymbolButton("ellipsis", "更多選項") { player.selected.showMenu() }
                 }
                 .padding(.trailing, 6)
@@ -169,18 +167,10 @@ private struct DeviceRowView: View {
                     .background(Color(rgb: 0x6983a2, opacity: 0.5))
                 }
                 .overlay(alignment: .topLeading) {
-                    HStack(spacing: 4) {
-                        Text("#\(device.record.index)")
-                            .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 6)
-                            .frame(height: 17).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
-                        if !device.imageKind.supportsPlayStore {
-                            Text("開發者")
-                                .font(.system(size: 10, weight: .bold)).foregroundStyle(.black)
-                                .padding(.horizontal, 5).frame(height: 17)
-                                .background(Color.orange, in: RoundedRectangle(cornerRadius: 4))
-                        }
-                    }
-                    .padding(4)
+                    Text("#\(device.record.index)")
+                        .font(.system(size: 11, weight: .semibold)).padding(.horizontal, 6)
+                        .frame(height: 17).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(4)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(selected ? 0.35 : 0.11)))
@@ -256,12 +246,10 @@ private struct CreateDeviceSheet: View {
     @ObservedObject var player: PlayerController
     @Environment(\.dismiss) private var dismiss
     @State private var name = "新 Android 裝置"
-    @State private var imageKind: SystemImageKind = .playStore
     @State private var cores = 4
     @State private var memoryGB = 6
     @State private var isPhone = false
     @State private var errorMessage: String?
-    @State private var availableKinds: Set<SystemImageKind> = AndroidSDK.availableKinds()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -269,24 +257,6 @@ private struct CreateDeviceSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("裝置名稱").font(.system(size: 12, weight: .semibold))
                 TextField("裝置名稱", text: $name).textFieldStyle(SettingFieldStyle())
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("系統映像類型").font(.system(size: 12, weight: .semibold))
-                VStack(alignment: .leading, spacing: 8) {
-                    RadioChoice("Google Play（遊戲與商店）", SystemImageKind.playStore, selection: $imageKind)
-                    SettingNote("內建 Google Play 商店與服務。嚴格鎖定唯讀系統磁碟與非 Root。")
-                        .padding(.leading, 20)
-                    RadioChoice("開發者（Google APIs · 隔離環境）", SystemImageKind.developer, selection: $imageKind)
-                    SettingNote("不含 Google Play 商店，可獨立開啟 ADB Root 與可寫系統磁碟（附一鍵還原差異層）。")
-                        .padding(.leading, 20)
-                }
-                if !availableKinds.contains(imageKind) {
-                    Text(imageKind == .developer
-                         ? "尚未偵測到本機 google_apis arm64-v8a 映像。仍可先建立裝置，開機前請透過 Android Studio SDK Manager 安裝。"
-                         : "尚未偵測到本機 google_apis_playstore arm64-v8a 映像。")
-                        .font(.system(size: 11)).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
             HStack(spacing: 16) {
                 HStack(spacing: 6) {
@@ -303,6 +273,7 @@ private struct CreateDeviceSheet: View {
                 RadioChoice("平板 2560×1440", false, selection: $isPhone)
                 RadioChoice("手機 1440×2560", true, selection: $isPhone)
             }
+            SettingNote("建立獨立的 64 GiB Google Play ARM64 裝置，可與現有裝置同時啟動。")
             if let errorMessage {
                 Text(errorMessage).font(.system(size: 11)).foregroundStyle(.orange)
             }
@@ -313,15 +284,8 @@ private struct CreateDeviceSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(width: 420)
         .background(Color(rgb: 0x292c2c))
-        .onChange(of: imageKind) { _, kind in
-            if kind == .developer && name == "新 Android 裝置" {
-                name = "開發者測試機"
-            } else if kind == .playStore && name == "開發者測試機" {
-                name = "新 Android 裝置"
-            }
-        }
     }
 
     private func create() {
@@ -330,7 +294,7 @@ private struct CreateDeviceSheet: View {
         profile.memoryGB = memoryGB
         let screen = isPhone ? ScreenSpec.phones[1] : ScreenSpec.defaultTablet
         do {
-            _ = try player.createDevice(name: name, imageKind: imageKind, profile: profile, screen: screen)
+            _ = try player.createDevice(name: name, profile: profile, screen: screen)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
@@ -352,14 +316,6 @@ struct PlayerView: View {
                     HStack(spacing: 10) {
                         Text(device.managerName).font(.system(size: 14, weight: .semibold))
                             .lineLimit(1).allowsHitTesting(false)
-                        if !device.imageKind.supportsPlayStore {
-                            let label = device.report?.rootActive == true ? "開發者 · Root" : "開發者"
-                            Text(label)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(.orange.opacity(0.16), in: Capsule())
-                        }
                         if device.report?.isSoftwareRenderer == true {
                             Label("CPU 軟體渲染", systemImage: "exclamationmark.triangle.fill")
                                 .font(.system(size: 11, weight: .semibold))
@@ -398,12 +354,10 @@ struct PlayerView: View {
                         }
                         SymbolButton("slider.horizontal.3", "編輯鍵盤映射") { device.beginKeymapEditing() }
                         SymbolButton("keyboard", "螢幕鍵盤") { device.toggleKeyboard() }
-                        if device.imageKind.supportsPlayStore {
-                            Button("Google Play") { device.navigate(.play) }
-                                .buttonStyle(.borderedProminent).controlSize(.small).tint(Color(rgb: 0x3887fc))
-                                .font(.system(size: 12, weight: .semibold))
-                                .help("前往 Google Play 商店")
-                        }
+                        Button("Google Play") { device.navigate(.play) }
+                            .buttonStyle(.borderedProminent).controlSize(.small).tint(Color(rgb: 0x3887fc))
+                            .font(.system(size: 12, weight: .semibold))
+                            .help("前往 Google Play 商店")
                         SymbolButton("ellipsis", "更多選項", width: 21) { device.showMenu() }
                     }
                     .padding(.leading, 84).padding(.trailing, 10)

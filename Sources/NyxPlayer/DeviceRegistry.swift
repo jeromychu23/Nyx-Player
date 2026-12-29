@@ -7,7 +7,6 @@ struct DeviceRecord: Codable, Equatable, Identifiable {
     var name: String
     var avdName: String
     var storagePath: String
-    var imageKind: SystemImageKind
     var createdAt: Date
 
     var isPrimary: Bool { id == DeviceRegistry.primaryID }
@@ -18,8 +17,8 @@ struct DeviceRegistryDocument: Codable, Equatable {
     var devices: [DeviceRecord]
 }
 
-/// Manages `devices.json` so multiple isolated Android devices (Google Play or Developer)
-/// can be created, cloned, renamed, deleted, and booted concurrently without AVD or port collisions.
+/// Manages `devices.json` so multiple isolated Android devices can be created,
+/// cloned, renamed, deleted, and booted concurrently without AVD or port collisions.
 final class DeviceRegistry {
     static let primaryID = "primary"
     let root: URL
@@ -37,23 +36,21 @@ final class DeviceRegistry {
     }
     private var lockURL: URL { root.appendingPathComponent("registry.lock") }
 
-    func settingsFiles(for record: DeviceRecord,
-                       identifierStore: (any IdentifierStore)? = nil) -> PlayerFiles {
+    func settingsFiles(for record: DeviceRecord) -> PlayerFiles {
         let base = record.isPrimary ? root : URL(fileURLWithPath: record.storagePath, isDirectory: true)
-        return PlayerFiles(root: base, avdName: record.avdName, identifierStore: identifierStore)
+        return PlayerFiles(root: base, avdName: record.avdName)
     }
 
     func storageFiles(for record: DeviceRecord,
-                      configuredCustomDirectory: String? = nil,
-                      identifierStore: (any IdentifierStore)? = nil) throws -> PlayerFiles {
+                      configuredCustomDirectory: String? = nil) throws -> PlayerFiles {
         if record.isPrimary {
             let resolved = try StorageLocation.resolve(configuredPath: configuredCustomDirectory,
                                                        fallbackRoot: root)
-            return PlayerFiles(root: resolved, avdName: record.avdName, identifierStore: identifierStore)
+            return PlayerFiles(root: resolved, avdName: record.avdName)
         }
         let path = record.storagePath
         let resolved = try StorageLocation.resolve(configuredPath: path, fallbackRoot: root)
-        return PlayerFiles(root: resolved, avdName: record.avdName, identifierStore: identifierStore)
+        return PlayerFiles(root: resolved, avdName: record.avdName)
     }
 
     private func rejectSymlink(_ url: URL) throws {
@@ -120,11 +117,10 @@ final class DeviceRegistry {
         } else {
             primaryStorage = root.path
         }
-        let primaryKind = (try? primaryFiles.pinnedImageKind()) ?? settings.imageKind
         return [
             DeviceRecord(id: Self.primaryID, index: 0, name: settings.device.name,
                          avdName: PlayerFiles.avdName, storagePath: primaryStorage,
-                         imageKind: primaryKind, createdAt: Date())
+                         createdAt: Date())
         ]
     }
 
@@ -169,8 +165,8 @@ final class DeviceRegistry {
         return candidate
     }
 
-    private func uniqueAVDName(id: String, kind: SystemImageKind, existing: [DeviceRecord]) -> String {
-        let prefix = kind == .developer ? "Nyx_Dev_" : "Nyx_Device_"
+    private func uniqueAVDName(id: String, existing: [DeviceRecord]) -> String {
+        let prefix = "Nyx_Device_"
         let token = String(id.replacingOccurrences(of: "-", with: "").prefix(8))
         var candidate = prefix + token
         var suffix = 1
@@ -183,16 +179,14 @@ final class DeviceRegistry {
     }
 
     @discardableResult
-    func createDevice(name: String, imageKind: SystemImageKind = .playStore,
-                      profile: Profile = .defaultProfile, screen: ScreenSpec = .defaultTablet,
-                      directory: URL? = nil,
-                      identifierStore: (any IdentifierStore)? = nil) throws -> DeviceRecord {
+    func createDevice(name: String, profile: Profile = .defaultProfile,
+                      screen: ScreenSpec = .defaultTablet, directory: URL? = nil) throws -> DeviceRecord {
         let cleanName = try validateName(name)
         guard profile.supported, screen.valid else { throw PlayerError("裝置規格無效。") }
         return try withRegistryLock {
             var devices = try readUnlocked()
             let id = UUID().uuidString.lowercased()
-            let avdName = uniqueAVDName(id: id, kind: imageKind, existing: devices)
+            let avdName = uniqueAVDName(id: id, existing: devices)
             let targetDir: URL
             if let directory {
                 targetDir = directory.standardizedFileURL
@@ -203,10 +197,9 @@ final class DeviceRegistry {
                 targetDir = devicesDirectory.appendingPathComponent(id, isDirectory: true).standardizedFileURL
             }
             try StorageLocation.createNew(at: targetDir, sourceRoot: root)
-            let newFiles = PlayerFiles(root: targetDir, avdName: avdName, identifierStore: identifierStore)
+            let newFiles = PlayerFiles(root: targetDir, avdName: avdName)
             do {
-                try PlayerFiles.privateWrite(Data(imageKind.rawValue.utf8), to: newFiles.imageKindPin)
-                var settings = PlayerSettings(profile: profile, imageKind: imageKind)
+                var settings = PlayerSettings(profile: profile)
                 settings.device.name = cleanName
                 if ScreenSpec.tablets.contains(screen) {
                     settings.display.kind = .tablet
@@ -218,10 +211,9 @@ final class DeviceRegistry {
                     settings.display.kind = .custom
                     settings.display.custom = screen
                 }
-                try newFiles.saveSettings(settings, imei: "")
+                try newFiles.saveSettings(settings)
                 let record = DeviceRecord(id: id, index: nextIndex(in: devices), name: cleanName,
-                                          avdName: avdName, storagePath: targetDir.path,
-                                          imageKind: imageKind, createdAt: Date())
+                                          avdName: avdName, storagePath: targetDir.path, createdAt: Date())
                 devices.append(record)
                 try writeUnlocked(devices)
                 return record
@@ -233,22 +225,19 @@ final class DeviceRegistry {
     }
 
     @discardableResult
-    func cloneDevice(id: String, newName: String, directory: URL? = nil,
-                     identifierStore: (any IdentifierStore)? = nil) throws -> DeviceRecord {
+    func cloneDevice(id: String, newName: String, directory: URL? = nil) throws -> DeviceRecord {
         let cleanName = try validateName(newName)
         return try withRegistryLock {
             var devices = try readUnlocked()
             guard let source = devices.first(where: { $0.id == id }) else {
                 throw PlayerError("找不到要複製的裝置。")
             }
-            let sourceSettingsFiles = settingsFiles(for: source, identifierStore: identifierStore)
-            let sourceSettings = (try? sourceSettingsFiles.loadSettings())
-                ?? PlayerSettings(imageKind: source.imageKind)
+            let sourceSettingsFiles = settingsFiles(for: source)
+            let sourceSettings = (try? sourceSettingsFiles.loadSettings()) ?? PlayerSettings()
             let sourceStorage = try storageFiles(for: source,
-                                                 configuredCustomDirectory: sourceSettings.global.customDirectory,
-                                                 identifierStore: identifierStore)
+                                                 configuredCustomDirectory: sourceSettings.global.customDirectory)
             let newID = UUID().uuidString.lowercased()
-            let newAVD = uniqueAVDName(id: newID, kind: source.imageKind, existing: devices)
+            let newAVD = uniqueAVDName(id: newID, existing: devices)
             let targetDir: URL
             if let directory {
                 targetDir = directory.standardizedFileURL
@@ -271,14 +260,12 @@ final class DeviceRegistry {
                 }
             }
 
-            let cloneFiles = PlayerFiles(root: targetDir, avdName: newAVD, identifierStore: identifierStore)
+            let cloneFiles = PlayerFiles(root: targetDir, avdName: newAVD)
             do {
-                try PlayerFiles.privateWrite(Data(source.imageKind.rawValue.utf8), to: cloneFiles.imageKindPin)
                 var clonedSettings = sourceSettings
-                clonedSettings.imageKind = source.imageKind
                 clonedSettings.device.name = cleanName
                 clonedSettings.global.customDirectory = nil
-                try cloneFiles.saveSettings(clonedSettings, imei: "")
+                try cloneFiles.saveSettings(clonedSettings)
                 let sourceKeymap = sourceSettingsFiles.root.appendingPathComponent("keymap.json")
                 if FileManager.default.fileExists(atPath: sourceKeymap.path) {
                     try rejectSymlink(sourceKeymap)
@@ -286,8 +273,7 @@ final class DeviceRegistry {
                     try PlayerFiles.privateWrite(keymap, to: cloneFiles.root.appendingPathComponent("keymap.json"))
                 }
                 let record = DeviceRecord(id: newID, index: nextIndex(in: devices), name: cleanName,
-                                          avdName: newAVD, storagePath: targetDir.path,
-                                          imageKind: source.imageKind, createdAt: Date())
+                                          avdName: newAVD, storagePath: targetDir.path, createdAt: Date())
                 devices.append(record)
                 try writeUnlocked(devices)
                 return record
@@ -299,8 +285,7 @@ final class DeviceRegistry {
     }
 
     @discardableResult
-    func renameDevice(id: String, newName: String,
-                      identifierStore: (any IdentifierStore)? = nil) throws -> DeviceRecord {
+    func renameDevice(id: String, newName: String) throws -> DeviceRecord {
         let cleanName = try validateName(newName)
         return try withRegistryLock {
             var devices = try readUnlocked()
@@ -308,11 +293,10 @@ final class DeviceRegistry {
                 throw PlayerError("找不到要重新命名的裝置。")
             }
             var updated = devices[idx]
-            let sFiles = settingsFiles(for: updated, identifierStore: identifierStore)
-            var settings = (try? sFiles.loadSettings()) ?? PlayerSettings(imageKind: updated.imageKind)
+            let sFiles = settingsFiles(for: updated)
+            var settings = (try? sFiles.loadSettings()) ?? PlayerSettings()
             settings.device.name = cleanName
-            let imei = (try? sFiles.loadIdentifier()) ?? ""
-            try sFiles.saveSettings(settings, imei: imei)
+            try sFiles.saveSettings(settings)
             updated.name = cleanName
             devices[idx] = updated
             try writeUnlocked(devices)
@@ -322,8 +306,7 @@ final class DeviceRegistry {
 
     @discardableResult
     func attachExistingDevice(name: String, storagePath: URL,
-                              avdName: String = PlayerFiles.avdName,
-                              identifierStore: (any IdentifierStore)? = nil) throws -> DeviceRecord {
+                              avdName: String = PlayerFiles.avdName) throws -> DeviceRecord {
         let cleanName = try validateName(name)
         guard PlayerFiles.validAVDName(avdName) else { throw PlayerError("AVD 名稱無效。") }
         let resolved = try StorageLocation.resolve(configuredPath: storagePath.path, fallbackRoot: root)
@@ -334,8 +317,7 @@ final class DeviceRegistry {
             }) else {
                 throw PlayerError("這個儲存位置已在裝置清單中。")
             }
-            let targetFiles = PlayerFiles(root: resolved, avdName: avdName, identifierStore: identifierStore)
-            let kind = (try targetFiles.pinnedImageKind()) ?? .playStore
+            let targetFiles = PlayerFiles(root: resolved, avdName: avdName)
             let existingAVDName: String
             if FileManager.default.fileExists(atPath: targetFiles.avd.path) {
                 existingAVDName = avdName
@@ -344,15 +326,14 @@ final class DeviceRegistry {
                 let avds = entries.filter { $0.hasSuffix(".avd") }.map { String($0.dropLast(4)) }
                     .filter(PlayerFiles.validAVDName)
                 existingAVDName = avds.count == 1 ? avds[0] : uniqueAVDName(id: UUID().uuidString.lowercased(),
-                                                                             kind: kind, existing: devices)
+                                                                             existing: devices)
             }
             let id = UUID().uuidString.lowercased()
             let finalAVD = devices.contains(where: { $0.avdName == existingAVDName })
-                ? uniqueAVDName(id: id, kind: kind, existing: devices)
+                ? uniqueAVDName(id: id, existing: devices)
                 : existingAVDName
             let record = DeviceRecord(id: id, index: nextIndex(in: devices), name: cleanName,
-                                      avdName: finalAVD, storagePath: resolved.path,
-                                      imageKind: kind, createdAt: Date())
+                                      avdName: finalAVD, storagePath: resolved.path, createdAt: Date())
             devices.append(record)
             try writeUnlocked(devices)
             return record

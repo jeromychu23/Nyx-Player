@@ -9,13 +9,12 @@ import Carbon.HIToolbox
         app.setActivationPolicy(.prohibited)
         app.appearance = NSAppearance(named: .darkAqua)
         try testControllerPersistence()
-        if ProcessInfo.processInfo.environment["NYX_TEST_KEYCHAIN"] == "1" { try testKeychain() }
         try testHostFeatures()
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("nyx-preview-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let files = PlayerFiles(root: scratch.appendingPathComponent("Nyx Player"), identifierStore: MemoryIdentifierStore())
+        let files = PlayerFiles(root: scratch.appendingPathComponent("Nyx Player"))
         // A synthetic old device makes the upgrade path visible without reading the real AVD.
         try FileManager.default.createDirectory(at: files.avd, withIntermediateDirectories: true)
         try Data("disk.dataPartition.size=16G\n".utf8).write(to: files.avd.appendingPathComponent("config.ini"))
@@ -27,7 +26,7 @@ import Carbon.HIToolbox
             guard NSImage(systemSymbolName: tab.symbol, accessibilityDescription: nil) != nil else {
                 throw PlayerError("Missing settings symbol \(tab.symbol)")
             }
-            let view = SettingsView(player: player, initial: PlayerSettings(), imei: "", initialTab: tab)
+            let view = SettingsView(player: player, initial: PlayerSettings(), initialTab: tab)
             try render(view, name: name, size: NSSize(width: 500, height: tab.height), output: output)
         }
         let guide = GraphicsGuide(settings: PlayerSettings()).preferredColorScheme(.dark)
@@ -37,15 +36,8 @@ import Carbon.HIToolbox
         }
         try render(guide, name: "graphics-guide", size: size, output: output)
 
-        // Render multi-device manager & unlocked developer panel previews.
-        let devController = try player.createDevice(name: "開發者測試機", imageKind: .developer,
-                                                    identifierStore: MemoryIdentifierStore())
-        var devSettings = devController.preferences
-        devSettings.developer.requestRoot = true
-        devSettings.developer.systemDisk = .writable
-        let devView = SettingsView(device: devController, initial: devSettings, imei: "", initialTab: .developer)
-        try render(devView, name: "developer-unlocked", size: NSSize(width: 500, height: SettingsTab.developer.height),
-                   output: output)
+        // Render multi-device manager preview.
+        _ = try player.createDevice(name: "64G 遊戲機", screen: ScreenSpec.defaultTablet)
         let managerHeight = PlayerController.managerWindowHeight(deviceCount: player.instances.count)
         try render(ManagerView(player: player), name: "manager-multi",
                    size: NSSize(width: 640, height: managerHeight), output: output)
@@ -76,32 +68,11 @@ import Carbon.HIToolbox
         window.close()
     }
 
-    private static func testKeychain() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("nyx-keychain-\(UUID().uuidString)")
-        let files = PlayerFiles(root: root)
-        let store = files.identifierStore
-        guard try store.read().isEmpty else { throw PlayerError("Test account already exists") }
-        try files.prepare()
-        defer { try? store.write(""); try? FileManager.default.removeItem(at: root) }
-        let first = Profile.generateIMEI(replacing: "") { false }
-        let second = Profile.generateIMEI(replacing: first) { true }
-        try PlayerFiles.privateWrite(Data(first.utf8), to: files.identifier)
-        guard try files.loadIdentifier() == first, try store.read() == first,
-              !FileManager.default.fileExists(atPath: files.identifier.path) else {
-            throw PlayerError("Keychain migration failed")
-        }
-        try files.saveSettings(PlayerSettings(), imei: second)
-        guard try PlayerFiles(root: root).loadIdentifier() == second else { throw PlayerError("Keychain update failed") }
-        try files.saveSettings(PlayerSettings(), imei: "")
-        guard try store.read().isEmpty else { throw PlayerError("Keychain delete failed") }
-        print("Verified isolated Keychain migration, read, update and deletion")
-    }
-
     private static func testControllerPersistence() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("nyx-prefs-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
-        let files = PlayerFiles(root: root, identifierStore: MemoryIdentifierStore())
+        let files = PlayerFiles(root: root)
         let player = PlayerController(files: files)
         var draft = player.preferences
         draft.device.name = "未儲存的測試機"
@@ -114,31 +85,28 @@ import Carbon.HIToolbox
         guard player.managerName == "我的安卓", !FileManager.default.fileExists(atPath: files.settingsURL.path) else {
             throw PlayerError("The draft was committed before Save")
         }
-        let synthetic = Profile.generateIMEI(replacing: "") { false }
         draft.device.presetCode = "SM-S9280"
         draft.device.name = "測試平板"
-        try player.saveSettings(draft, imei: synthetic)
+        try player.saveSettings(draft)
         let reloaded = PlayerController(files: files)
         guard player.preferences == draft, reloaded.preferences == draft,
               reloaded.managerName == "測試平板", reloaded.profile.refreshRate == 90,
               try reloaded.preferences.runtimePlan.screen == draft.display.phone,
               try reloaded.preferences.runtimePlan.quickBoot,
               try reloaded.preferences.runtimePlan.handset.name == "Samsung Galaxy S24 Ultra",
-              try files.loadIdentifier() == synthetic, !reloaded.isActive,
-              !FileManager.default.fileExists(atPath: files.identifier.path) else {
+              !reloaded.isActive else {
             throw PlayerError("Controller settings round trip failed")
         }
         var invalid = draft
-        invalid.developer.requestRoot = true
+        invalid.device.name = ""
         do {
-            try reloaded.saveSettings(invalid, imei: synthetic)
+            try reloaded.saveSettings(invalid)
             throw NSError(domain: "invalid draft accepted", code: 1)
         } catch is PlayerError { }
         guard try files.loadSettings() == draft, reloaded.preferences == draft else {
             throw PlayerError("Rejected save changed the last valid settings")
         }
-        let original = PlayerFiles(root: root.appendingPathComponent("Device", isDirectory: true),
-                                   identifierStore: MemoryIdentifierStore())
+        let original = PlayerFiles(root: root.appendingPathComponent("Device", isDirectory: true))
         try FileManager.default.createDirectory(at: original.avd, withIntermediateDirectories: true)
         let sentinel = original.avd.appendingPathComponent("userdata-qemu.img")
         try Data("original".utf8).write(to: sentinel)
@@ -147,7 +115,7 @@ import Carbon.HIToolbox
         guard controller.diskGiB == 16 else { throw PlayerError("Legacy disk not detected") }
         var new = controller.preferences
         new.global.customDirectory = original.largeDevice.path
-        try controller.saveSettings(new, imei: "", storage: .create)
+        try controller.saveSettings(new, storage: .create)
         let selected = PlayerController(files: original)
         guard selected.diskGiB == 64, try selected.deviceFiles().root.path == original.largeDevice.path else {
             throw PlayerError("Fresh storage selection was not persisted")
@@ -165,33 +133,27 @@ import Carbon.HIToolbox
         selected.storageVolumeChanged(Notification(name: NSWorkspace.didMountNotification, userInfo: volumeInfo))
         guard selected.diskGiB == 64 else { throw PlayerError("Reconnected volume not detected") }
         new.global.customDirectory = nil
-        try selected.saveSettings(new, imei: "")
+        try selected.saveSettings(new)
         guard selected.diskGiB == 16, try selected.deviceFiles().root.path == original.root.path,
               try Data(contentsOf: sentinel) == Data("original".utf8) else {
             throw PlayerError("Legacy device did not survive switching back")
         }
-        // Verify multi-instance creation, developer privilege unlock, Play lockout, rename, and deletion in controller.
+        // Verify multi-instance creation, shared global settings propagation, rename, and deletion in controller.
         let multi = PlayerController(files: original)
-        let game = try multi.createDevice(name: "64G 遊戲機", imageKind: .playStore,
-                                          identifierStore: MemoryIdentifierStore())
-        let dev = try multi.createDevice(name: "開發者測試機", imageKind: .developer,
-                                         identifierStore: MemoryIdentifierStore())
+        let game = try multi.createDevice(name: "64G 遊戲機")
+        let phone = try multi.createDevice(name: "備用手機", screen: ScreenSpec.phones[1])
         guard multi.instances.count == 3 else { throw PlayerError("Expected 3 instances") }
-        var devDraft = dev.preferences
-        devDraft.developer.requestRoot = true
-        devDraft.developer.systemDisk = .writable
-        devDraft.global.customCursor = true
-        devDraft.global.preventAppNap = true
-        devDraft.global.exitPolicy = .direct
-        try dev.saveSettings(devDraft, imei: "")
-        guard try dev.preferences.runtimePlan.enableRoot,
-              try dev.preferences.runtimePlan.writableSystemDisk,
-              multi.primary.preferences.global.customCursor,
+        var phoneDraft = phone.preferences
+        phoneDraft.global.customCursor = true
+        phoneDraft.global.preventAppNap = true
+        phoneDraft.global.exitPolicy = .direct
+        try phone.saveSettings(phoneDraft)
+        guard multi.primary.preferences.global.customCursor,
               multi.primary.preferences.global.preventAppNap,
               multi.primary.preferences.global.exitPolicy == .direct,
               game.preferences.global.customCursor,
               game.preferences.global.exitPolicy == .direct else {
-            throw PlayerError("Developer privileges or shared global settings did not persist")
+            throw PlayerError("Shared global settings did not persist")
         }
         let reloadedMulti = PlayerController(files: original)
         guard reloadedMulti.instances.allSatisfy({
@@ -200,19 +162,13 @@ import Carbon.HIToolbox
         }) else {
             throw PlayerError("Shared global settings did not propagate on reload")
         }
-        var illegalPlay = game.preferences
-        illegalPlay.developer.requestRoot = true
-        do {
-            try game.saveSettings(illegalPlay, imei: "")
-            throw NSError(domain: "Play device accepted Root", code: 1)
-        } catch is PlayerError { }
         try multi.renameDevice(game, newName: "主力遊戲機")
         guard game.managerName == "主力遊戲機" else { throw PlayerError("Rename failed") }
-        try multi.deleteDevice(dev)
+        try multi.deleteDevice(phone)
         try multi.deleteDevice(game)
         guard multi.instances.count == 1 else { throw PlayerError("Deletion failed") }
         print("Verified legacy 16 GiB → new 64 GiB → unavailable location → intact original")
-        print("Verified multi-instance create, developer unlock, Play lockout, rename and delete")
+        print("Verified multi-instance create, shared global settings, rename and delete")
         print("Controller draft isolation, persistence, rejection and runtime mapping verified")
     }
 

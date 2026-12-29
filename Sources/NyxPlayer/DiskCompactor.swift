@@ -20,9 +20,6 @@ enum DiskCompactor {
         guard try String(contentsOf: files.imagePin, encoding: .utf8) == sdk.image else {
             throw PlayerError("無法確認裝置的系統映像。")
         }
-        if let pinnedKind = try files.pinnedImageKind(), pinnedKind != sdk.kind {
-            throw PlayerError("無法確認裝置的系統映像類型。")
-        }
         let source = files.userdataOverlay
         let before = try regularFile(source)
         let size = try virtualSize(source, base: files.avd.appendingPathComponent("userdata-qemu.img"))

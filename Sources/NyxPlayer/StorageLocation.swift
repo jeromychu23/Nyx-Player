@@ -118,12 +118,10 @@ enum StorageLocation {
                 at: descriptor,
                 to: stagedAVDHome.appendingPathComponent(targetAVDName + ".ini"))
             try copyPrivateADBKeys(from: android, to: staging.appendingPathComponent(".android"))
-            for pinName in ["system-image", "system-image-kind"] {
-                let pin = source.appendingPathComponent(pinName)
-                if FileManager.default.fileExists(atPath: pin.path) {
-                    try rejectLeafSymbolicLink(pin)
-                    try FileManager.default.copyItem(at: pin, to: staging.appendingPathComponent(pinName))
-                }
+            let pin = source.appendingPathComponent("system-image")
+            if FileManager.default.fileExists(atPath: pin.path) {
+                try rejectLeafSymbolicLink(pin)
+                try FileManager.default.copyItem(at: pin, to: staging.appendingPathComponent("system-image"))
             }
             try rewriteAVDDescriptor(in: staging, oldRoot: source, newRoot: destination,
                                      oldAVDName: avdName, newAVDName: targetAVDName)

@@ -114,67 +114,22 @@ struct DataPanel: View {
 }
 
 struct DeveloperPanel: View {
-    @ObservedObject var device: DeviceController
     @Binding var developer: DeveloperPreferences
-    let imageKind: SystemImageKind
-    let onResetOverlay: () -> Void
-    @State private var diffLayerBytes: Int64 = 0
-
-    private var unlocked: Bool { imageKind.allowsDeveloperPrivileges }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SettingToggle(title: "Root 權限", feature: .root, value: $developer.requestRoot,
-                          label: "開啟手機 Root 權限（adb root）",
-                          note: unlocked
-                            ? "僅此開發者裝置啟用，開機後自動執行 adb root。不會影響 Google Play 裝置。"
-                            : "Google Play 映像不開放 Root 權限。請於管理器新建「開發者（Google APIs）」裝置。",
-                          imageKind: imageKind)
-            SettingRow("磁碟共享", .systemDisk, imageKind: imageKind) {
-                VStack(alignment: .leading, spacing: 9) {
-                    disk("只讀系統磁碟", .readOnly,
-                         unlocked ? "系統分割區保持唯讀，安裝的 App 與使用者資料照常保存。"
-                                  : "Google Play 映像維持系統唯讀。安裝的 App 和使用者資料仍會保存。")
-                    disk("可寫系統盤", .writable,
-                         unlocked ? "以 -writable-system 建立寫入差異層，原始系統映像不變，可隨時一鍵還原。"
-                                  : "目前的 Google Play 映像未開放 Root 權限與系統磁碟寫入。")
-                    if unlocked {
-                        HStack(spacing: 8) {
-                            Text(diffLayerBytes > 0
-                                 ? "差異層：\(ByteCountFormatter.string(fromByteCount: diffLayerBytes, countStyle: .file))"
-                                 : "目前無系統差異層")
-                                .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
-                            Button("一鍵還原系統磁碟") { onResetOverlay() }
-                                .controlSize(.small)
-                                .disabled(device.isActive || device.isManagingDisk || diffLayerBytes == 0)
-                        }
-                        .padding(.leading, 20)
-                    }
-                }
-            }
-            SettingRow("瀏海螢幕", .cutout, imageKind: imageKind) {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingRow("瀏海螢幕", .cutout) {
                 SettingPicker("瀏海螢幕", $developer.cutout, DeveloperPreferences.Cutout.allCases) {
                     $0.rawValue
                 }.frame(width: 98)
             }
             SettingToggle(title: "ADB", feature: .preferADB5555, value: $developer.preferADB5555,
                           label: "優先使用預設 ADB 連接埠（5555）",
-                          note: "5554 或 5555 忙碌時會自動改用其他埠。ADB server 維持獨立，實際連接埠可在 ⓘ 查看。",
-                          imageKind: imageKind)
+                          note: "5554 或 5555 忙碌時會自動改用其他埠。ADB server 維持獨立，實際連接埠可在 ⓘ 查看。")
+            SettingNote("Google Play 映像維持系統磁碟唯讀與非 Root，已安裝的 App 與使用者資料照常保存。")
+                .padding(.leading, 140)
         }
-        .padding(.top, 22)
-        .task(id: [device.isActive, device.isManagingDisk]) {
-            guard unlocked, !device.isManagingDisk else { diffLayerBytes = 0; return }
-            diffLayerBytes = (try? SystemDiskOverlay.diffLayerBytes(in: try device.deviceFiles())) ?? 0
-        }
-    }
-
-    private func disk(_ label: String, _ type: DeveloperPreferences.SystemDisk, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            RadioChoice(label, type, selection: $developer.systemDisk)
-                .disabled(SettingsFeature.systemDisk.support(for: imageKind) == .locked)
-            SettingNote(detail).padding(.leading, 20)
-        }
+        .padding(.top, 26)
     }
 }
 

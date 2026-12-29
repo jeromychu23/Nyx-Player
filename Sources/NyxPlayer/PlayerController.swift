@@ -62,8 +62,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
             registryLoadError = "無法讀取裝置清單（devices.json），已保留原檔並暫停變更。\n\(error.localizedDescription)"
             records = [
                 DeviceRecord(id: DeviceRegistry.primaryID, index: 0, name: Profile.name,
-                             avdName: files.avdName, storagePath: files.root.path,
-                             imageKind: .playStore, createdAt: Date())
+                             avdName: files.avdName, storagePath: files.root.path, createdAt: Date())
             ]
         }
         instances = records.map { record in
@@ -94,8 +93,8 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
 
     func deviceFiles() throws -> PlayerFiles { try selected.deviceFiles() }
 
-    func saveSettings(_ draft: PlayerSettings, imei: String, storage: StorageOperation = .select) throws {
-        try selected.saveSettings(draft, imei: imei, storage: storage)
+    func saveSettings(_ draft: PlayerSettings, storage: StorageOperation = .select) throws {
+        try selected.saveSettings(draft, storage: storage)
     }
 
     func navigate(_ destination: Destination? = nil) { selected.navigate(destination) }
@@ -146,10 +145,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
             alert(loadError)
             return
         }
-        for instance in instances where FileManager.default.fileExists(atPath: instance.files.identifier.path) {
-            do { _ = try instance.files.loadIdentifier() }
-            catch { alert(error.localizedDescription) }
-        }
         for event in [NSWorkspace.didUnmountNotification, NSWorkspace.didMountNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(storageVolumeChanged),
                                                                name: event, object: nil)
@@ -177,15 +172,11 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     }
 
     @discardableResult
-    func createDevice(name: String, imageKind: SystemImageKind = .playStore,
-                      profile: Profile = .defaultProfile, screen: ScreenSpec = .defaultTablet,
-                      directory: URL? = nil,
-                      identifierStore: (any IdentifierStore)? = nil) throws -> DeviceController {
+    func createDevice(name: String, profile: Profile = .defaultProfile,
+                      screen: ScreenSpec = .defaultTablet, directory: URL? = nil) throws -> DeviceController {
         guard registryLoadError == nil else { throw PlayerError("無法修改裝置清單，請先修正 devices.json。") }
-        let record = try registry.createDevice(name: name, imageKind: imageKind, profile: profile,
-                                               screen: screen, directory: directory,
-                                               identifierStore: identifierStore)
-        let sFiles = registry.settingsFiles(for: record, identifierStore: identifierStore)
+        let record = try registry.createDevice(name: name, profile: profile, screen: screen, directory: directory)
+        let sFiles = registry.settingsFiles(for: record)
         let controller = DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
         controller.syncAppGlobalPreferences(from: primary.preferences.global)
         instances.append(controller)
@@ -198,15 +189,13 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
 
     @discardableResult
     func cloneDevice(_ source: DeviceController, newName: String,
-                     directory: URL? = nil,
-                     identifierStore: (any IdentifierStore)? = nil) throws -> DeviceController {
+                     directory: URL? = nil) throws -> DeviceController {
         guard registryLoadError == nil else { throw PlayerError("無法修改裝置清單，請先修正 devices.json。") }
         guard !source.isActive, !source.isManagingDisk else {
             throw PlayerError("請先將「\(source.managerName)」完全關機，再複製裝置。")
         }
-        let record = try registry.cloneDevice(id: source.record.id, newName: newName,
-                                              directory: directory, identifierStore: identifierStore)
-        let sFiles = registry.settingsFiles(for: record, identifierStore: identifierStore)
+        let record = try registry.cloneDevice(id: source.record.id, newName: newName, directory: directory)
+        let sFiles = registry.settingsFiles(for: record)
         let controller = DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
         controller.syncAppGlobalPreferences(from: primary.preferences.global)
         instances.append(controller)
@@ -219,18 +208,15 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
 
     func renameDevice(_ target: DeviceController, newName: String) throws {
         guard registryLoadError == nil else { throw PlayerError("無法修改裝置清單，請先修正 devices.json。") }
-        let updated = try registry.renameDevice(id: target.record.id, newName: newName,
-                                                identifierStore: target.files.identifierStore)
+        let updated = try registry.renameDevice(id: target.record.id, newName: newName)
         target.refreshRecord(updated)
     }
 
     @discardableResult
-    func attachExistingDevice(name: String, storagePath: URL,
-                              identifierStore: (any IdentifierStore)? = nil) throws -> DeviceController {
+    func attachExistingDevice(name: String, storagePath: URL) throws -> DeviceController {
         guard registryLoadError == nil else { throw PlayerError("無法修改裝置清單，請先修正 devices.json。") }
-        let record = try registry.attachExistingDevice(name: name, storagePath: storagePath,
-                                                       identifierStore: identifierStore)
-        let sFiles = registry.settingsFiles(for: record, identifierStore: identifierStore)
+        let record = try registry.attachExistingDevice(name: name, storagePath: storagePath)
+        let sFiles = registry.settingsFiles(for: record)
         let controller = DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
         controller.syncAppGlobalPreferences(from: primary.preferences.global)
         instances.append(controller)
@@ -283,7 +269,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         }
         let dialog = NSAlert()
         dialog.messageText = "複製「\(target.managerName)」"
-        dialog.informativeText = "複本會保留原裝置的系統映像類型（\(target.imageKind.displayName)）、App 與使用者資料，不複製 IMEI。"
+        dialog.informativeText = "複本會保留原裝置的 App 與使用者資料。"
         let field = NSTextField(frame: .init(x: 0, y: 0, width: 280, height: 24))
         field.stringValue = String((target.managerName + " 複本").prefix(32))
         dialog.accessoryView = field
@@ -361,8 +347,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
                 primaryDraft.global.customCursor = shared.customCursor
                 primaryDraft.global.preventAppNap = shared.preventAppNap
                 primaryDraft.global.exitPolicy = shared.exitPolicy
-                let primaryIMEI = try primary.files.loadIdentifier()
-                try primary.files.saveSettings(primaryDraft, imei: primaryIMEI)
+                try primary.files.saveSettings(primaryDraft)
             }
         }
         for other in instances where other !== instance {
@@ -489,23 +474,17 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     func deviceMenu(for instance: DeviceController, shortcuts: Bool) -> NSMenu {
         let menu = NSMenu(title: "裝置")
         let target: AnyObject = shortcuts ? self : instance
-        if instance.imageKind.supportsPlayStore {
-            menu.addItem(item("Google Play 商店", shortcuts ? #selector(play) : #selector(openPlayForContext),
-                              shortcuts ? "p" : "", target: shortcuts ? self : self))
-            if !shortcuts {
-                menu.items.last?.representedObject = instance
-            }
-        }
+        menu.addItem(item("Google Play 商店", shortcuts ? #selector(play) : #selector(openPlayForContext),
+                          shortcuts ? "p" : "", target: shortcuts ? self : self))
+        if !shortcuts { menu.items.last?.representedObject = instance }
         let homeItem = item("Android 桌面", shortcuts ? #selector(home) : #selector(openHomeForContext),
                             shortcuts ? "1" : "", target: self)
         if !shortcuts { homeItem.representedObject = instance }
         menu.addItem(homeItem)
-        if instance.imageKind.supportsPlayStore {
-            let searchItem = item("搜尋 Google Play…", shortcuts ? #selector(searchPlay) : #selector(searchPlayForContext),
-                                  shortcuts ? "f" : "", target: self)
-            if !shortcuts { searchItem.representedObject = instance }
-            menu.addItem(searchItem)
-        }
+        let searchItem = item("搜尋 Google Play…", shortcuts ? #selector(searchPlay) : #selector(searchPlayForContext),
+                              shortcuts ? "f" : "", target: self)
+        if !shortcuts { searchItem.representedObject = instance }
+        menu.addItem(searchItem)
         menu.addItem(.separator())
         let toggleMap = item(instance.keymap.enabled ? "關閉鍵盤映射" : "開啟鍵盤映射",
                              shortcuts ? #selector(toggleSelectedKeymap) : #selector(DeviceController.toggleKeymap),
@@ -633,10 +612,10 @@ extension PlayerController: NSMenuItemValidation {
             menuItem.title = selected.keymaps.saved.enabled ? "關閉鍵盤映射" : "開啟鍵盤映射"
             return selected.ready && !selected.editingKeymap
         }
-        if [#selector(play), #selector(searchPlay)].contains(menuItem.action ?? #selector(stopSelected)) {
-            return selected.imageKind.supportsPlayStore && !selected.busy
+        if let action = menuItem.action,
+           [#selector(play), #selector(searchPlay), #selector(home)].contains(action) {
+            return !selected.busy
         }
-        if menuItem.action == #selector(home) { return !selected.busy }
         return true
     }
 }

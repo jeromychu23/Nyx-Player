@@ -39,13 +39,11 @@ APP="$OWNED/Test.app"
 
 swiftc -parse-as-library -O -o "$BIN" \
     Sources/NyxPlayer/Configuration.swift \
-    Sources/NyxPlayer/IdentifierStore.swift \
     Sources/NyxPlayer/SettingsModel.swift \
     Sources/NyxPlayer/GuestFeatures.swift \
     Sources/NyxPlayer/StorageCapacity.swift \
     Sources/NyxPlayer/StorageLocation.swift \
     Sources/NyxPlayer/DiskCompactor.swift \
-    Sources/NyxPlayer/SystemDiskOverlay.swift \
     Sources/NyxPlayer/DeviceRegistry.swift \
     Sources/NyxPlayer/Processes.swift \
     Sources/NyxPlayer/VideoLink.swift \

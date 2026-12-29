@@ -54,19 +54,17 @@ struct SettingPicker<Value: Hashable>: View {
 struct SettingRow<Content: View>: View {
     let title: String
     let feature: SettingsFeature
-    let imageKind: SystemImageKind
     @ViewBuilder let content: () -> Content
 
-    init(_ title: String, _ feature: SettingsFeature, imageKind: SystemImageKind = .playStore,
+    init(_ title: String, _ feature: SettingsFeature,
          @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.feature = feature
-        self.imageKind = imageKind
         self.content = content
     }
 
     var body: some View {
-        let support = feature.support(for: imageKind)
+        let support = feature.support
         HStack(alignment: .top, spacing: 8) {
             Text(title + "：").font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white).frame(width: 132, height: 22, alignment: .trailing)
@@ -155,14 +153,12 @@ struct SettingToggle: View {
     @Binding var value: Bool
     var label: String = "開啟"
     var note: String?
-    var imageKind: SystemImageKind = .playStore
 
     var body: some View {
-        let support = feature.support(for: imageKind)
-        SettingRow(title, feature, imageKind: imageKind) {
+        SettingRow(title, feature) {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle(label, isOn: $value).toggleStyle(.checkbox).frame(height: 22)
-                    .disabled(support == .locked).accessibilityLabel(title)
+                    .accessibilityLabel(title)
                 if let note { SettingNote(note) }
             }
         }

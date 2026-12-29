@@ -44,7 +44,7 @@ private final class MagnifyEvent: NSEvent {
         }
         var settings = PlayerSettings()
         settings.developer.preferADB5555 = false
-        try files.saveSettings(settings, imei: "")
+        try files.saveSettings(settings)
         let controller = PlayerController(files: files, pasteboard: NSPasteboard.withUniqueName())
         app.setActivationPolicy(.regular)
         app.delegate = controller

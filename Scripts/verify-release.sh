@@ -126,16 +126,10 @@ for tool in "platform-tools/adb" "emulator/emulator"; do
     fi
 done
 PLAY_IMAGES=$(find "$SDK/system-images" -maxdepth 3 -path "*/google_apis_playstore/arm64-v8a" -type d 2>/dev/null | sort -V || true)
-DEV_IMAGES=$(find "$SDK/system-images" -maxdepth 3 -path "*/google_apis/arm64-v8a" -type d 2>/dev/null | sort -V || true)
 if [[ -n "$PLAY_IMAGES" ]]; then
     echo "  OK: Google Play arm64-v8a image(s): $(echo "$PLAY_IMAGES" | tr '\n' ' ')"
 else
     echo "  WARN: No google_apis_playstore arm64-v8a image found under $SDK"
-fi
-if [[ -n "$DEV_IMAGES" ]]; then
-    echo "  OK: Developer (google_apis) arm64-v8a image(s): $(echo "$DEV_IMAGES" | tr '\n' ' ')"
-else
-    echo "  INFO: No optional google_apis (developer) arm64-v8a image installed under $SDK"
 fi
 
 if [[ "$RUN_SMOKE" == 1 ]]; then

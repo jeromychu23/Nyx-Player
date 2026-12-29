@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Build, sign (ad-hoc or Developer ID with hardened runtime), optionally notarize/staple,
-# package an arm64 ZIP archive, and write SHA-256 checksums for Nyx Player.
+# package an arm64 DMG installer and ZIP archive, and write SHA-256 checksums for Nyx Player.
 #
 # Usage:
 #   Scripts/release.sh [--sign "<Developer ID Application: ...>"] [--notarize] [--profile <notarytool-profile>] [--dry-run]
@@ -54,6 +54,7 @@ fi
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Scripts/Info.plist)
 ARCHIVE="$ROOT/dist/Nyx-Player-${VERSION}-arm64.zip"
+DMG="$ROOT/dist/Nyx-Player-${VERSION}-arm64.dmg"
 CHECKSUMS="$ROOT/dist/Nyx-Player-${VERSION}-arm64.sha256"
 APP="$ROOT/dist/Nyx Player.app"
 
@@ -64,7 +65,7 @@ echo "==> Verifying built bundle"
 bash Scripts/verify-release.sh "$APP"
 
 echo "==> Packaging $ARCHIVE"
-rm -f "$ARCHIVE" "$CHECKSUMS"
+rm -f "$ARCHIVE" "$DMG" "$CHECKSUMS"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ARCHIVE"
 
 if [[ "$NOTARIZE" == 1 ]]; then
@@ -87,8 +88,19 @@ if [[ "$NOTARIZE" == 1 ]]; then
     fi
 fi
 
+echo "==> Packaging $DMG"
+DMG_STAGE=$(mktemp -d "${TMPDIR:-/tmp}/nyx-dmg.XXXXXXXX")
+trap 'rm -rf "$DMG_STAGE"' EXIT
+cp -R "$APP" "$DMG_STAGE/Nyx Player.app"
+ln -s /Applications "$DMG_STAGE/Applications"
+hdiutil create -volname "Nyx Player ${VERSION}" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG" >/dev/null
+if [[ "$SIGN_IDENTITY" != "-" ]]; then
+    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+fi
+
 echo "==> Writing SHA-256 checksums to $CHECKSUMS"
 {
+    shasum -a 256 "$DMG" | awk '{print $1 "  " "Nyx-Player-'"$VERSION"'-arm64.dmg"}'
     shasum -a 256 "$ARCHIVE" | awk '{print $1 "  " "Nyx-Player-'"$VERSION"'-arm64.zip"}'
     shasum -a 256 "$APP/Contents/MacOS/NyxPlayer" | awk '{print $1 "  NyxPlayer"}'
     shasum -a 256 "$APP/Contents/MacOS/Nyx-Bridge" | awk '{print $1 "  Nyx-Bridge"}'
@@ -96,4 +108,4 @@ echo "==> Writing SHA-256 checksums to $CHECKSUMS"
 } > "$CHECKSUMS"
 
 cat "$CHECKSUMS"
-echo "RELEASE_OK: $ARCHIVE"
+echo "RELEASE_OK: $DMG"

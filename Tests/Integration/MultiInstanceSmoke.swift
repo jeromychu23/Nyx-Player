@@ -55,36 +55,24 @@ import Foundation
         var lightProfile = Profile.defaultProfile
         lightProfile.cores = 2
         lightProfile.memoryGB = 4
-        let secondary = try registry.createDevice(name: "64G 遊戲機", imageKind: .playStore,
+        let secondary = try registry.createDevice(name: "64G 遊戲機",
                                                   profile: lightProfile, screen: .defaultTablet)
-        // Also verify a Developer device record can coexist in the same registry with strict lockout on Play devices.
-        let devRecord = try registry.createDevice(name: "開發者測試機", imageKind: .developer,
-                                                  profile: lightProfile, screen: ScreenSpec.phones[1])
         let loaded = try registry.load()
-        guard loaded.count == 3,
-              loaded.map(\.avdName).count == Set(loaded.map(\.avdName)).count,
-              devRecord.imageKind == .developer else {
-            throw PlayerError("DeviceRegistry did not persist three distinct devices")
+        guard loaded.count == 2,
+              loaded.map(\.avdName).count == Set(loaded.map(\.avdName)).count else {
+            throw PlayerError("DeviceRegistry did not persist two distinct devices")
         }
 
         let primaryFiles = registry.settingsFiles(for: primary)
-        var primarySettings = PlayerSettings(profile: lightProfile, imageKind: .playStore)
+        var primarySettings = PlayerSettings(profile: lightProfile)
         primarySettings.device.name = "測試主機"
         primarySettings.developer.preferADB5555 = false
-        try primaryFiles.saveSettings(primarySettings, imei: "")
+        try primaryFiles.saveSettings(primarySettings)
 
         let secondaryFiles = registry.settingsFiles(for: secondary)
         var secondarySettings = try secondaryFiles.loadSettings()
         secondarySettings.developer.preferADB5555 = false
-        try secondaryFiles.saveSettings(secondarySettings, imei: "")
-
-        // Verify Play Store lockout directly on both running candidates.
-        var illegal = primarySettings
-        illegal.developer.requestRoot = true
-        do {
-            _ = try illegal.runtimePlan
-            throw PlayerError("Play Store device unexpectedly allowed Root")
-        } catch is PlayerError { }
+        try secondaryFiles.saveSettings(secondarySettings)
 
         let bridge = app.appendingPathComponent("Contents/MacOS/Nyx-Bridge")
         let launcher = app.appendingPathComponent("Contents/Resources/Nyx-Launcher.apk")

@@ -15,8 +15,7 @@ enum TestSupport {
 
     static func makeSDK(at root: URL, image: String = "android-37.0",
                         tag: String = "google_apis_playstore",
-                        abi: String = "arm64-v8a",
-                        kind: SystemImageKind? = nil) throws -> AndroidSDK {
+                        abi: String = "arm64-v8a") throws -> AndroidSDK {
         let manager = FileManager.default
         for tool in ["platform-tools/adb", "emulator/emulator"] {
             let url = root.appendingPathComponent(tool)
@@ -26,17 +25,15 @@ enum TestSupport {
             try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         }
 
-        let resolvedKind = kind ?? (SystemImageKind(rawValue: tag) ?? .playStore)
-        let folderTag = kind?.tagId ?? (tag == "google_apis" ? "google_apis" : "google_apis_playstore")
         let imageFolder = root.appendingPathComponent(
-            "system-images/\(image)/\(folderTag)/arm64-v8a")
+            "system-images/\(image)/google_apis_playstore/arm64-v8a")
         try manager.createDirectory(at: imageFolder, withIntermediateDirectories: true)
         for filename in ["system.img", "vendor.img", "ramdisk.img", "kernel-ranchu"] {
             try Data(filename.utf8).write(to: imageFolder.appendingPathComponent(filename))
         }
         let properties = "SystemImage.TagId=\(tag)\nSystemImage.Abi=\(abi)\n"
         try Data(properties.utf8).write(to: imageFolder.appendingPathComponent("source.properties"))
-        return AndroidSDK(root: root, image: image, kind: resolvedKind)
+        return AndroidSDK(root: root, image: image)
     }
 
     static func littleEndianHeader(width: UInt32, height: UInt32) -> Data {

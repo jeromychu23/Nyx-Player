@@ -17,7 +17,6 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(settings.device.brand, Profile.brand)
         XCTAssertEqual(settings.device.model, Profile.model)
         XCTAssertEqual(settings.device.code, Profile.modelNumber)
-        XCTAssertEqual(settings.device.gpuLabel, Profile.gpu)
         XCTAssertEqual(settings.display.kind, .tablet)
         XCTAssertEqual(settings.display.selection, .defaultTablet)
         XCTAssertFalse(settings.display.showFPS)
@@ -27,8 +26,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(settings.performance.gpuBackend, .metalGame)
         XCTAssertTrue(settings.performance.throttleInBackground)
         XCTAssertFalse(settings.performance.quickBoot)
-        XCTAssertFalse(settings.developer.requestRoot)
-        XCTAssertEqual(settings.developer.systemDisk, .readOnly)
+        XCTAssertEqual(settings.developer.cutout, .none)
+        XCTAssertTrue(settings.developer.preferADB5555)
         XCTAssertEqual(settings.global.exitPolicy, .confirm)
     }
 
@@ -38,12 +37,9 @@ final class SettingsModelTests: XCTestCase {
         settings.device.customBrand = "Test Brand"
         settings.device.customModel = "Test Model"
         settings.device.customCode = "TEST100"
-        settings.device.gpu = .custom
-        settings.device.customGPU = "Test GPU"
         XCTAssertEqual(settings.device.brand, "Test Brand")
         XCTAssertEqual(settings.device.model, "Test Model")
         XCTAssertEqual(settings.device.code, "TEST100")
-        XCTAssertEqual(settings.device.gpuLabel, "Test GPU")
 
         settings.display.kind = .phone
         XCTAssertEqual(settings.display.selection, settings.display.phone)
@@ -62,12 +58,12 @@ final class SettingsModelTests: XCTestCase {
 
     func testLegacyProfileMigratesWhenSettingsDocumentIsAbsent() throws {
         let root = try TestSupport.temporaryDirectory(self)
-        let files = PlayerFiles(root: root, identifierStore: MemoryIdentifierStore())
+        let files = PlayerFiles(root: root)
         var legacy = Profile.defaultProfile
         legacy.cores = 8
         legacy.memoryGB = 8
         legacy.refreshRate = 90
-        try files.save(legacy, imei: "123456789012347")
+        try files.save(legacy)
 
         let migrated = try files.loadSettings()
         XCTAssertEqual(migrated.profile, legacy)
@@ -78,23 +74,20 @@ final class SettingsModelTests: XCTestCase {
 
     func testCorruptLegacyProfileCannotBeLoadedOrOverwrittenWithDefaults() throws {
         let root = try TestSupport.temporaryDirectory(self)
-        let files = PlayerFiles(root: root, identifierStore: MemoryIdentifierStore())
+        let files = PlayerFiles(root: root)
         try files.prepare()
         let corruptLegacy = Data(#"{"cores":"broken","unknown":true}"#.utf8)
         try PlayerFiles.privateWrite(corruptLegacy, to: files.profile)
-        try PlayerFiles.privateWrite(Data("111111111111111".utf8), to: files.identifier)
 
         XCTAssertThrowsError(try files.loadSettings())
-        XCTAssertThrowsError(
-            try files.saveSettings(PlayerSettings(), imei: "222222222222228"))
+        XCTAssertThrowsError(try files.saveSettings(PlayerSettings()))
         XCTAssertEqual(try Data(contentsOf: files.profile), corruptLegacy)
         XCTAssertFalse(FileManager.default.fileExists(atPath: files.settingsURL.path))
-        XCTAssertTrue(try Data(contentsOf: files.identifier) == Data("111111111111111".utf8))
     }
 
     func testSettingsSaveLoadRoundTripAndPrivatePermissions() throws {
         let root = try TestSupport.temporaryDirectory(self)
-        let files = PlayerFiles(root: root, identifierStore: MemoryIdentifierStore())
+        let files = PlayerFiles(root: root)
         var settings = PlayerSettings()
         settings.device.name = "測試安卓"
         settings.device.phone = "+44 20 1234 5678"
@@ -107,14 +100,28 @@ final class SettingsModelTests: XCTestCase {
         settings.developer.cutout = .centered
         settings.global.bossKey = true
         settings.global.exitPolicy = .direct
-        try files.saveSettings(settings, imei: "123456789012347")
+        try files.saveSettings(settings)
 
         XCTAssertEqual(try files.loadSettings(), settings)
-        XCTAssertTrue(try files.loadIdentifier() == "123456789012347")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: files.identifier.path))
         let mode = try XCTUnwrap((try FileManager.default.attributesOfItem(
             atPath: files.settingsURL.path)[.posixPermissions] as? NSNumber)?.intValue)
         XCTAssertEqual(mode & 0o777, 0o600)
+
+        // Legacy v1 documents carrying removed GPU / Root / imageKind keys still load cleanly.
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: files.settingsURL)) as? [String: Any])
+        json["imageKind"] = "google_apis_playstore"
+        if var dev = json["developer"] as? [String: Any] {
+            dev["requestRoot"] = true
+            dev["systemDisk"] = "writable"
+            json["developer"] = dev
+        }
+        if var device = json["device"] as? [String: Any] {
+            device["gpu"] = "中配"
+            device["customGPU"] = "Adreno (TM) 640"
+            json["device"] = device
+        }
+        try PlayerFiles.privateWrite(JSONSerialization.data(withJSONObject: json), to: files.settingsURL)
+        XCTAssertEqual(try files.loadSettings(), settings)
     }
 
     func testSettingsRejectSymlinkAndDoNotReplaceUnreadableSchema() throws {
@@ -126,11 +133,11 @@ final class SettingsModelTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: files.settingsURL,
                                                     withDestinationURL: external)
         XCTAssertThrowsError(try files.loadSettings())
-        XCTAssertThrowsError(try files.saveSettings(PlayerSettings(), imei: "123456789012347"))
+        XCTAssertThrowsError(try files.saveSettings(PlayerSettings()))
         XCTAssertEqual(try String(contentsOf: external, encoding: .utf8), "{}")
     }
 
-    func testDanglingSettingsAndIdentifierSymlinksAreRejected() throws {
+    func testDanglingSettingsSymlinkIsRejected() throws {
         let root = try TestSupport.temporaryDirectory(self)
         let missingSettingsTarget = root.appendingPathComponent("missing-settings.json")
         let settingsFiles = PlayerFiles(root: root.appendingPathComponent("settings-player"))
@@ -138,34 +145,19 @@ final class SettingsModelTests: XCTestCase {
         try FileManager.default.createSymbolicLink(
             at: settingsFiles.settingsURL, withDestinationURL: missingSettingsTarget)
         XCTAssertThrowsError(try settingsFiles.loadSettings())
-        XCTAssertThrowsError(
-            try settingsFiles.saveSettings(PlayerSettings(), imei: "123456789012347"))
+        XCTAssertThrowsError(try settingsFiles.saveSettings(PlayerSettings()))
         XCTAssertFalse(FileManager.default.fileExists(atPath: missingSettingsTarget.path))
-
-        let missingIdentifierTarget = root.appendingPathComponent("missing-identifier")
-        let identifierFiles = PlayerFiles(root: root.appendingPathComponent("identifier-player"),
-                                          identifierStore: MemoryIdentifierStore())
-        try identifierFiles.prepare()
-        try FileManager.default.createSymbolicLink(
-            at: identifierFiles.identifier, withDestinationURL: missingIdentifierTarget)
-        XCTAssertThrowsError(
-            try identifierFiles.saveSettings(PlayerSettings(), imei: "123456789012347"))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: missingIdentifierTarget.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: identifierFiles.settingsURL.path))
     }
 
-    func testUnreadableOrNewerSettingsArePreservedWithExistingIdentifier() throws {
+    func testUnreadableOrNewerSettingsArePreserved() throws {
         let root = try TestSupport.temporaryDirectory(self)
-        let files = PlayerFiles(root: root, identifierStore: MemoryIdentifierStore())
+        let files = PlayerFiles(root: root)
         try files.prepare()
         let futureDocument = Data(#"{"version":2,"future":"keep-me"}"#.utf8)
         try PlayerFiles.privateWrite(futureDocument, to: files.settingsURL)
-        try PlayerFiles.privateWrite(Data("111111111111111".utf8), to: files.identifier)
 
-        XCTAssertThrowsError(
-            try files.saveSettings(PlayerSettings(), imei: "222222222222228"))
+        XCTAssertThrowsError(try files.saveSettings(PlayerSettings()))
         XCTAssertEqual(try Data(contentsOf: files.settingsURL), futureDocument)
-        XCTAssertTrue(try Data(contentsOf: files.identifier) == Data("111111111111111".utf8))
     }
 
     func testRuntimePlanExcludesReservedPreferences() throws {
@@ -218,9 +210,6 @@ final class SettingsModelTests: XCTestCase {
             let config = try String(contentsOf: files.avd.appendingPathComponent("config.ini"), encoding: .utf8)
             XCTAssertTrue(config.contains("hw.device.manufacturer=\(handset.brand)\n"))
             XCTAssertTrue(config.contains("hw.device.name=\(handset.model)\n"))
-            let export = try settings.exportMuMu(imei: "123456789012347")
-            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: export) as? [String: Any])
-            XCTAssertEqual(json["phonePropMiit"] as? String, handset.code)
         }
         settings.device.presetCode = "unknown"
         XCTAssertThrowsError(try settings.validate())
@@ -264,10 +253,7 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(SettingsFeature.name.support, .live)
         XCTAssertEqual(SettingsFeature.screen.support, .reboot)
         XCTAssertEqual(SettingsFeature.model.support, .reboot)
-        XCTAssertEqual(SettingsFeature.allCases.filter { $0.support == .locked }, [.root, .systemDisk])
-        XCTAssertEqual(SettingsFeature.allCases.filter { $0.support == .profileOnly }, [.imei, .gpu])
         XCTAssertTrue(SettingsAction.allCases.allSatisfy { $0.feature.support == .live })
-        XCTAssertEqual(SettingsFeature.root.support, .locked)
         for feature in [SettingsFeature.phone, .enhancedGraphics, .fastGPU, .cutout, .preferADB5555, .otherScreens] {
             XCTAssertEqual(feature.support, .reboot)
         }
@@ -276,9 +262,8 @@ final class SettingsModelTests: XCTestCase {
             XCTAssertEqual(feature.support, .live)
         }
         XCTAssertEqual(SettingsFeature.quickBoot.support, .reboot)
-        XCTAssertEqual(SettingsFeature.allCases.count, 30)
+        XCTAssertEqual(SettingsFeature.allCases.count, 25)
 
-        XCTAssertEqual(SettingsAction.regenerateIMEI.feature, .generateIMEI)
         XCTAssertEqual(SettingsAction.showGraphicsGuide.feature, .graphicsGuide)
         XCTAssertEqual(SettingsAction.compactDisk.feature, .compactDisk)
         XCTAssertEqual(SettingsAction.revealStorage.feature, .revealStorage)
@@ -294,8 +279,6 @@ final class SettingsModelTests: XCTestCase {
         valid.device.customBrand = "Brand"
         valid.device.customModel = "Model"
         valid.device.customCode = "Code"
-        valid.device.gpu = .custom
-        valid.device.customGPU = "GPU"
         valid.display.kind = .custom
         valid.display.custom = ScreenSpec(4096, 320, 960)
         valid.global.customDirectory = "/tmp/Nyx Data"
@@ -319,12 +302,6 @@ final class SettingsModelTests: XCTestCase {
         invalid = valid
         invalid.global.customDirectory = "relative/path"
         XCTAssertThrowsError(try invalid.validate())
-        invalid = valid
-        invalid.developer.requestRoot = true
-        XCTAssertThrowsError(try invalid.validate())
-        invalid = valid
-        invalid.developer.systemDisk = .writable
-        XCTAssertThrowsError(try invalid.validate())
     }
 
     func testBalancedLevelMismatchCannotBeValidatedOrSaved() throws {
@@ -338,41 +315,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertThrowsError(try settings.validate()) { error in
             XCTAssertTrue((error as? PlayerError)?.message.contains("4 核與 6 GB") == true)
         }
-        XCTAssertThrowsError(
-            try files.saveSettings(settings, imei: "123456789012347"))
+        XCTAssertThrowsError(try files.saveSettings(settings))
         XCTAssertFalse(FileManager.default.fileExists(atPath: files.settingsURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: files.identifier.path))
-    }
-
-    func testMuMuExportUsesSelectedFieldsWithoutPrivateReservedData() throws {
-        var settings = PlayerSettings()
-        settings.device.name = "Export Device"
-        settings.device.source = .custom
-        settings.device.customBrand = "Export Brand"
-        settings.device.customModel = "Export Model"
-        settings.device.customCode = "EX100"
-        settings.device.phone = "+44 1234"
-        settings.device.gpu = .custom
-        settings.device.customGPU = "Export GPU"
-        settings.display.kind = .custom
-        settings.display.custom = ScreenSpec(2048, 1536, 320)
-        settings.display.showFPS = true
-        settings.global.customDirectory = "/private/not-for-export"
-
-        let data = try settings.exportMuMu(imei: "123456789012347")
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(json["vmName"] as? String, "Export Device")
-        XCTAssertEqual(json["phonePropBrand"] as? String, "Export Brand")
-        XCTAssertEqual(json["phonePropModel"] as? String, "Export Model")
-        XCTAssertEqual(json["phonePropMiit"] as? String, "EX100")
-        XCTAssertEqual(json["gpuPropModel"] as? String, "Export GPU")
-        XCTAssertNil(json["gpuPropType"])
-        XCTAssertEqual(json["framebufferWidth"] as? Int, 2048)
-        XCTAssertEqual(json["framebufferHeight"] as? Int, 1536)
-        XCTAssertEqual(json["framebufferDPI"] as? Int, 320)
-        XCTAssertEqual(json["fpsShowEnable"] as? Bool, true)
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("+44 1234"))
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("not-for-export"))
     }
 
     func testAllocatedBytesIgnoresSymlinkTargets() throws {

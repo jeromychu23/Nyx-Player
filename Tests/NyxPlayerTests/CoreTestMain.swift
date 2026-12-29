@@ -12,11 +12,6 @@ enum CoreTestMain {
 
         let configuration = ConfigurationTests()
         run("default profile", configuration, configuration.testDefaultProfileMatchesRequestedTablet)
-        run("IMEI validation and masking", configuration, configuration.testIMEIValidationAndMasking)
-        run("generated IMEI and cancellation", configuration, configuration.testGeneratedIMEIAndCancellation)
-        run("identifier migration and rollback", configuration, configuration.testIdentifierMigrationAndRollback)
-        run("MuMu profile export", configuration, configuration.testMuMuProfileExportContainsExpectedFields)
-        run("invalid profile and IMEI", configuration, configuration.testMuMuProfileRejectsInvalidProfileAndIMEI)
         run("private saves and fallback", configuration, configuration.testSaveUsesPrivateFilesAndInvalidStoredValuesFallBack)
         run("SDK labels and pin", configuration, configuration.testSDKSelectionRejectsWrongLabelsAndHonorsImagePin)
         run("newest SDK selection", configuration, configuration.testSDKSelectsNewestValidImageByVersionLabel)
@@ -70,8 +65,8 @@ enum CoreTestMain {
         run("corrupt legacy preservation", settings, settings.testCorruptLegacyProfileCannotBeLoadedOrOverwrittenWithDefaults)
         run("settings round trip", settings, settings.testSettingsSaveLoadRoundTripAndPrivatePermissions)
         run("settings symlink protection", settings, settings.testSettingsRejectSymlinkAndDoNotReplaceUnreadableSchema)
-        run("dangling settings symlinks", settings, settings.testDanglingSettingsAndIdentifierSymlinksAreRejected)
-        run("newer settings preservation", settings, settings.testUnreadableOrNewerSettingsArePreservedWithExistingIdentifier)
+        run("dangling settings symlink", settings, settings.testDanglingSettingsSymlinkIsRejected)
+        run("newer settings preservation", settings, settings.testUnreadableOrNewerSettingsArePreserved)
         run("runtime reserved fields", settings, settings.testRuntimePlanExcludesReservedPreferences)
         run("handset wiring", settings, settings.testHandsetPresetsCustomValidationAndAVD)
         run("graphics guide", settings, settings.testGraphicsGuideUsesEffectiveCaptureAndGPU)
@@ -79,7 +74,6 @@ enum CoreTestMain {
         run("documented feature support", settings, settings.testDocumentedFeatureSupportMatchesAllPanels)
         run("settings validation", settings, settings.testValidationAcceptsSafeCustomizationAndRejectsInvalidInputs)
         run("balanced configuration validation", settings, settings.testBalancedLevelMismatchCannotBeValidatedOrSaved)
-        run("settings export privacy", settings, settings.testMuMuExportUsesSelectedFieldsWithoutPrivateReservedData)
         run("allocated device bytes", settings, settings.testAllocatedBytesIgnoresSymlinkTargets)
         run("AVD root symlink accounting", settings, settings.testAllocatedBytesRejectsAVDRootSymlinkWithoutCountingExternalData)
 
@@ -116,8 +110,6 @@ enum CoreTestMain {
         run("device registry lifecycle", multi, multi.testDeviceRegistryBootstrapCreateRenameCloneAttachAndDelete)
         run("device registry symlink and schema guards", multi, multi.testDeviceRegistryRejectsSymlinksAndCorruptDocuments)
         run("multi-instance port leases and AVD isolation", multi, multi.testMultiInstancePortLeasesAndAVDIsolation)
-        run("developer image boundary and Play Store lockout", multi, multi.testDeveloperImageBoundaryAndPlayStoreLockout)
-        run("system disk overlay reset and Quick Boot invalidation", multi, multi.testSystemDiskOverlayInspectionResetAndQuickBootInvalidation)
         CoreTestRunner.finish(testCount: count)
     }
 }

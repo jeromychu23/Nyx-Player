@@ -27,7 +27,7 @@ struct QuickBootSession {
 
     /// Called under DeviceLock, after configure() verified the AVD and SDK lock.
     init(files: PlayerFiles, sdk: AndroidSDK, backend: PerformancePreferences.GPUBackend,
-         enabled: Bool, enableRoot: Bool = false, writableSystemDisk: Bool = false) throws {
+         enabled: Bool) throws {
         self.files = files
         let receipt = files.root.appendingPathComponent("quick-boot.receipt")
         let manager = FileManager.default
@@ -52,7 +52,6 @@ struct QuickBootSession {
         try files.rejectSymlink(snapshot)
         var config = try Data(contentsOf: files.avd.appendingPathComponent("config.ini"))
         config.append(contentsOf: backend.rawValue.utf8)
-        config.append(contentsOf: "kind=\(sdk.kind.rawValue);root=\(enableRoot);writable=\(writableSystemDisk)".utf8)
         for folder in ["emulator", sdk.imagePath] {
             let properties = sdk.root.appendingPathComponent(folder + "/source.properties")
             if let version = try? Data(contentsOf: properties) { config.append(version) }
@@ -234,8 +233,7 @@ struct Endpoints: Equatable {
     func emulatorArguments(_ profile: Profile, avdName: String = PlayerFiles.avdName,
                            fastGPU: Bool = true,
                            gpuBackend: PerformancePreferences.GPUBackend = .metalGame,
-                           refreshRate: Int? = nil, quickBoot: QuickBootSession.Mode = .disabled,
-                           writableSystemDisk: Bool = false) -> [String] {
+                           refreshRate: Int? = nil, quickBoot: QuickBootSession.Mode = .disabled) -> [String] {
         let vsync = refreshRate ?? profile.refreshRate
         var args = [
             "-avd", avdName, "-no-window", "-no-boot-anim", "-no-metrics",
@@ -243,7 +241,6 @@ struct Endpoints: Equatable {
             "-cores", String(profile.cores), "-memory", String(profile.memoryGB * 1024),
             "-gpu", fastGPU ? "host" : "auto"
         ]
-        if writableSystemDisk { args.append("-writable-system") }
         switch quickBoot {
         case .disabled: args.append("-no-snapshot")
         case .cold: args.append("-no-snapshot-load")

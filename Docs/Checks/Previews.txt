@@ -1,7 +1,0 @@
-Controller draft isolation, persistence, rejection and runtime mapping verified
-Rendered device 500 × 472
-Rendered display 500 × 505
-Rendered performance 500 × 518
-Rendered data 500 × 375
-Rendered developer 500 × 446
-Rendered global 500 × 430
