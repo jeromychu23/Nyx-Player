@@ -224,6 +224,39 @@ struct PlayerFiles {
     }
 }
 
+struct SDKReadiness: Equatable {
+    let sdkRoot: URL?
+    let hasEmulator: Bool
+    let hasADB: Bool
+    let systemImage: String?
+    let pinnedImage: String?
+
+    var isReady: Bool {
+        sdkRoot != nil && hasEmulator && hasADB && systemImage != nil &&
+            (pinnedImage == nil || pinnedImage == systemImage)
+    }
+
+    var displayPath: String {
+        let path = (sdkRoot ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Android/sdk")).path
+        return path.replacingOccurrences(of: NSHomeDirectory() + "/", with: "~/")
+    }
+
+    var targetImageID: String { pinnedImage ?? "android-37.0" }
+
+    var installCommand: String {
+        """
+        brew install --cask android-commandlinetools
+        export ANDROID_HOME="$HOME/Library/Android/sdk"
+        mkdir -p "$ANDROID_HOME"
+        sdkmanager --sdk_root="$ANDROID_HOME" \\
+          "platform-tools" \\
+          "emulator" \\
+          "system-images;\(targetImageID);google_apis_playstore;arm64-v8a"
+        """
+    }
+}
+
 struct AndroidSDK: Equatable {
     let root: URL
     let image: String
@@ -249,29 +282,59 @@ struct AndroidSDK: Equatable {
             lines.contains("SystemImage.Abi=arm64-v8a")
     }
 
-    static func locate(files: PlayerFiles, roots: [URL]? = nil) throws -> Self {
+    private static func findValidImage(in root: URL, pinned: String?) -> String? {
+        let manager = FileManager.default
+        let images = root.appendingPathComponent("system-images")
+        let names = (try? manager.contentsOfDirectory(atPath: images.path)) ?? []
+        for image in names.sorted(by: { $0.localizedStandardCompare($1) == .orderedDescending }) {
+            guard image.range(of: #"^android-[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil,
+                  pinned == nil || pinned == image else { continue }
+            let sdk = Self(root: root, image: image)
+            let folder = root.appendingPathComponent(sdk.imagePath)
+            guard ["system.img", "vendor.img", "ramdisk.img", "kernel-ranchu"].allSatisfy({
+                manager.isReadableFile(atPath: folder.appendingPathComponent($0).path)
+            }),
+            let properties = try? String(contentsOf: folder.appendingPathComponent("source.properties"),
+                                         encoding: .utf8),
+            matchesProperties(properties) else { continue }
+            return image
+        }
+        return nil
+    }
+
+    static func readiness(files: PlayerFiles, roots: [URL]? = nil) -> SDKReadiness {
         let manager = FileManager.default
         let pinned = try? String(contentsOf: files.imagePin, encoding: .utf8)
-        for root in candidateRoots(roots) {
-            let images = root.appendingPathComponent("system-images")
-            let names = (try? manager.contentsOfDirectory(atPath: images.path)) ?? []
-            for image in names.sorted(by: { $0.localizedStandardCompare($1) == .orderedDescending }) {
-                guard image.range(of: #"^android-[0-9]+(\.[0-9]+)?$"#, options: .regularExpression) != nil,
-                      pinned == nil || pinned == image else { continue }
-                let sdk = Self(root: root, image: image)
-                let folder = root.appendingPathComponent(sdk.imagePath)
-                guard manager.isExecutableFile(atPath: sdk.emulator.path),
-                      manager.isExecutableFile(atPath: sdk.adb.path),
-                      ["system.img", "vendor.img", "ramdisk.img", "kernel-ranchu"].allSatisfy({
-                          manager.isReadableFile(atPath: folder.appendingPathComponent($0).path)
-                      }),
-                      let properties = try? String(contentsOf: folder.appendingPathComponent("source.properties"),
-                                                   encoding: .utf8),
-                      matchesProperties(properties) else { continue }
-                return sdk
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedPin = (pinned?.isEmpty == false) ? pinned : nil
+        let candidates = candidateRoots(roots)
+        var best: SDKReadiness?
+        var bestScore = -1
+        for root in candidates {
+            var isDir: ObjCBool = false
+            let exists = manager.fileExists(atPath: root.path, isDirectory: &isDir) && isDir.boolValue
+            let hasADB = manager.isExecutableFile(atPath: root.appendingPathComponent("platform-tools/adb").path)
+            let hasEmulator = manager.isExecutableFile(atPath: root.appendingPathComponent("emulator/emulator").path)
+            let image = findValidImage(in: root, pinned: normalizedPin)
+            let state = SDKReadiness(sdkRoot: exists ? root : nil, hasEmulator: hasEmulator,
+                                     hasADB: hasADB, systemImage: image, pinnedImage: normalizedPin)
+            if state.isReady { return state }
+            let score = (exists ? 1 : 0) + (hasADB ? 2 : 0) + (hasEmulator ? 2 : 0) + (image != nil ? 4 : 0)
+            if score > bestScore {
+                bestScore = score
+                best = state
             }
         }
-        throw PlayerError("請用 Android Studio 的 SDK Manager 安裝 Android Emulator、Platform-Tools 與 \(pinned ?? "Android 37") Google Play ARM 64 v8a 系統映像。")
+        return best ?? SDKReadiness(sdkRoot: nil, hasEmulator: false, hasADB: false,
+                                    systemImage: nil, pinnedImage: normalizedPin)
+    }
+
+    static func locate(files: PlayerFiles, roots: [URL]? = nil) throws -> Self {
+        let state = readiness(files: files, roots: roots)
+        if state.isReady, let root = state.sdkRoot, let image = state.systemImage {
+            return Self(root: root, image: image)
+        }
+        throw PlayerError("請用 Android Studio 的 SDK Manager 安裝 Android Emulator、Platform-Tools 與 \(state.pinnedImage ?? "Android 37") Google Play ARM 64 v8a 系統映像。")
     }
 }
 

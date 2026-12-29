@@ -351,8 +351,13 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
                   let launcher = Bundle.main.url(forResource: "Nyx-Launcher", withExtension: "apk") else {
                 throw PlayerError("請開啟打包完成的 Nyx Player.app。")
             }
+            let targetFiles = try deviceFiles()
+            if let app, !AndroidSDK.readiness(files: targetFiles).isReady {
+                app.presentSDKSetup(for: self)
+                return
+            }
             let plan = try stored.runtimePlan
-            let run = try Runtime(files: deviceFiles(), plan: plan, bridge: bridge, launcher: launcher,
+            let run = try Runtime(files: targetFiles, plan: plan, bridge: bridge, launcher: launcher,
                                   onEvent: { [weak self] in self?.handle($0) },
                                   onRawFrame: { [weak self] bytes, width, height, bytesPerRow, mapping in
                                       self?.display.submitFrame(bytes: bytes, width: width,

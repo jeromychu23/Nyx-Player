@@ -67,6 +67,53 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertEqual(selected.image, "android-37.0")
     }
 
+    func testSDKReadinessReportsMissingPartialAndReadyStates() throws {
+        let root = try TestSupport.temporaryDirectory(self)
+        let files = PlayerFiles(root: root.appendingPathComponent("player"))
+        try files.prepare()
+
+        // Completely missing SDK directory.
+        let missingRoot = root.appendingPathComponent("no-sdk")
+        let empty = AndroidSDK.readiness(files: files, roots: [missingRoot])
+        XCTAssertFalse(empty.isReady)
+        XCTAssertNil(empty.sdkRoot)
+        XCTAssertFalse(empty.hasADB)
+        XCTAssertFalse(empty.hasEmulator)
+        XCTAssertNil(empty.systemImage)
+        XCTAssertTrue(empty.installCommand.contains("google_apis_playstore;arm64-v8a"))
+
+        // Partial SDK with only adb installed.
+        let partialRoot = root.appendingPathComponent("partial-sdk")
+        let adbURL = partialRoot.appendingPathComponent("platform-tools/adb")
+        try FileManager.default.createDirectory(at: adbURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: adbURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: adbURL.path)
+        let partial = AndroidSDK.readiness(files: files, roots: [partialRoot])
+        XCTAssertFalse(partial.isReady)
+        XCTAssertEqual(partial.sdkRoot, partialRoot)
+        XCTAssertTrue(partial.hasADB)
+        XCTAssertFalse(partial.hasEmulator)
+        XCTAssertNil(partial.systemImage)
+
+        // Complete valid SDK reports ready; pinning a missing version reports not ready.
+        let validRoot = root.appendingPathComponent("valid-sdk")
+        _ = try TestSupport.makeSDK(at: validRoot, image: "android-37.0")
+        let ready = AndroidSDK.readiness(files: files, roots: [missingRoot, partialRoot, validRoot])
+        XCTAssertTrue(ready.isReady)
+        XCTAssertEqual(ready.sdkRoot, validRoot)
+        XCTAssertTrue(ready.hasADB)
+        XCTAssertTrue(ready.hasEmulator)
+        XCTAssertEqual(ready.systemImage, "android-37.0")
+
+        try PlayerFiles.privateWrite(Data("android-38.0".utf8), to: files.imagePin)
+        let mismatch = AndroidSDK.readiness(files: files, roots: [validRoot])
+        XCTAssertFalse(mismatch.isReady)
+        XCTAssertEqual(mismatch.pinnedImage, "android-38.0")
+        XCTAssertNil(mismatch.systemImage)
+        XCTAssertTrue(mismatch.installCommand.contains("system-images;android-38.0;google_apis_playstore;arm64-v8a"))
+    }
+
     func testConfigurePreservesUserDataAcrossRestart() throws {
         let root = try TestSupport.temporaryDirectory(self)
         let files = PlayerFiles(root: root.appendingPathComponent("player"))

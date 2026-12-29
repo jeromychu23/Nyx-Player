@@ -36,11 +36,21 @@ import Carbon.HIToolbox
         }
         try render(guide, name: "graphics-guide", size: size, output: output)
 
-        // Render multi-device manager preview.
+        // Render multi-device manager & first-launch SDK setup previews.
         _ = try player.createDevice(name: "64G 遊戲機", screen: ScreenSpec.defaultTablet)
-        let managerHeight = PlayerController.managerWindowHeight(deviceCount: player.instances.count)
+        let managerHeight = PlayerController.managerWindowHeight(deviceCount: player.instances.count,
+                                                                 needsSDKSetup: !player.sdkReadiness.isReady)
         try render(ManagerView(player: player), name: "manager-multi",
                    size: NSSize(width: 640, height: managerHeight), output: output)
+
+        let missingSDK = SDKReadiness(sdkRoot: nil, hasEmulator: false, hasADB: true,
+                                      systemImage: nil, pinnedImage: nil)
+        let sdkGuide = SDKSetupSheet(readiness: missingSDK, onRecheck: {}, onDismiss: {})
+        let sdkSize = NSHostingView(rootView: sdkGuide).fittingSize
+        guard sdkSize.width == 520, sdkSize.height > 300, sdkSize.height < 640 else {
+            throw PlayerError("Unexpected SDK setup sheet dimensions: \(sdkSize)")
+        }
+        try render(sdkGuide, name: "sdk-setup", size: sdkSize, output: output)
     }
 
     private static func render(_ view: some View, name: String, size: NSSize, output: URL) throws {

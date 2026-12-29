@@ -9,6 +9,8 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     @Published private(set) var instances: [DeviceController] = []
     @Published var selectedID: String = DeviceRegistry.primaryID
     @Published var showingCreateSheet = false
+    @Published var showingSDKSetup = false
+    @Published private(set) var sdkReadiness: SDKReadiness
 
     private var registryLoadError: String?
     private let activity = VMActivity()
@@ -54,6 +56,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         self.files = files
         self.registry = DeviceRegistry(root: files.root)
         self.pasteboard = pasteboard
+        self.sdkReadiness = AndroidSDK.readiness(files: files)
         super.init()
         let records: [DeviceRecord]
         do {
@@ -118,14 +121,32 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         return CGSize(width: max(580, floor(fitWidth)), height: max(340, round(fitWidth / ratio) + 38))
     }
 
-    static func managerWindowHeight(deviceCount: Int) -> CGFloat {
+    static func managerWindowHeight(deviceCount: Int, needsSDKSetup: Bool = false) -> CGFloat {
         let rows = max(1, min(deviceCount, 3))
-        return CGFloat(39 + rows * 145)
+        return CGFloat(39 + (needsSDKSetup ? 38 : 0) + rows * 145)
+    }
+
+    @discardableResult
+    func refreshSDKReadiness(for device: DeviceController? = nil) -> SDKReadiness {
+        let targetFiles = (try? (device ?? selected).deviceFiles()) ?? files
+        let next = AndroidSDK.readiness(files: targetFiles)
+        let bannerChanged = (next.isReady != sdkReadiness.isReady)
+        sdkReadiness = next
+        if bannerChanged { resizeManagerWindow() }
+        return next
+    }
+
+    func presentSDKSetup(for device: DeviceController? = nil) {
+        _ = refreshSDKReadiness(for: device)
+        manager?.makeKeyAndOrderFront(nil)
+        showingSDKSetup = true
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         makeMenuBar()
-        let initialHeight = Self.managerWindowHeight(deviceCount: instances.count)
+        _ = refreshSDKReadiness()
+        let initialHeight = Self.managerWindowHeight(deviceCount: instances.count,
+                                                     needsSDKSetup: !sdkReadiness.isReady)
         let window = primary.makeWindow("Nyx Player", size: NSSize(width: 640, height: initialHeight), resizable: false)
         window.delegate = self
         let host = NSHostingView(rootView: ManagerView(player: self))
@@ -155,11 +176,13 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         if args.contains("--play") { selected.navigate(.play) }
         else if args.contains("--home") { selected.navigate(.home) }
         else if args.contains("--settings") { selected.showSettings() }
+        else if !sdkReadiness.isReady { showingSDKSetup = true }
     }
 
     func resizeManagerWindow() {
         guard let manager else { return }
-        let targetHeight = Self.managerWindowHeight(deviceCount: instances.count)
+        let targetHeight = Self.managerWindowHeight(deviceCount: instances.count,
+                                                    needsSDKSetup: !sdkReadiness.isReady)
         var frame = manager.frame
         let delta = targetHeight - frame.height
         if abs(delta) < 1 { return }
@@ -545,6 +568,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         app.addItem(.separator())
         app.addItem(item("新增裝置…", #selector(openNewDeviceSheet), "n"))
         app.addItem(item("裝置設定…", #selector(openPreferences), ","))
+        app.addItem(item("Android SDK 環境引導…", #selector(openSDKSetup)))
         app.addItem(.separator())
         app.addItem(withTitle: "隱藏 Nyx Player", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "結束 Nyx Player", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -569,6 +593,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
 
     @objc private func revealManager() { manager?.makeKeyAndOrderFront(nil) }
     @objc private func openNewDeviceSheet() { manager?.makeKeyAndOrderFront(nil); showingCreateSheet = true }
+    @objc private func openSDKSetup() { presentSDKSetup() }
     @objc private func openPreferences() { selected.showSettings() }
     @objc private func openStorage() { selected.showSettings(tab: .data) }
     @objc private func play() { selected.navigate(.play) }

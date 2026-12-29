@@ -15,6 +15,7 @@ enum CoreTestMain {
         run("private saves and fallback", configuration, configuration.testSaveUsesPrivateFilesAndInvalidStoredValuesFallBack)
         run("SDK labels and pin", configuration, configuration.testSDKSelectionRejectsWrongLabelsAndHonorsImagePin)
         run("newest SDK selection", configuration, configuration.testSDKSelectsNewestValidImageByVersionLabel)
+        run("SDK readiness states", configuration, configuration.testSDKReadinessReportsMissingPartialAndReadyStates)
         run("userdata preservation", configuration, configuration.testConfigurePreservesUserDataAcrossRestart)
         run("foreign AVD and SDK lock", configuration, configuration.testConfigureRefusesForeignAVDAndActiveSDKLock)
         run("symlink rejection", configuration, configuration.testPrepareAndConfigureRejectSymlinks)

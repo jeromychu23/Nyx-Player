@@ -114,6 +114,23 @@ struct ManagerView: View {
             .frame(height: 38)
             .background(Color.bar)
             Rectangle().fill(.black.opacity(0.82)).frame(height: 1)
+            if !player.sdkReadiness.isReady {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).foregroundStyle(.orange)
+                    Text("尚未完成本機 Android SDK 安裝，無法啟動裝置")
+                        .font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    Button("重新檢查") { _ = player.refreshSDKReadiness() }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    Button("安裝引導") { player.presentSDKSetup() }
+                        .buttonStyle(.borderedProminent).controlSize(.small).tint(Color(rgb: 0x3887fc))
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 38)
+                .background(Color.orange.opacity(0.14))
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(player.instances.enumerated()), id: \.element.id) { idx, device in
@@ -125,13 +142,129 @@ struct ManagerView: View {
                 }
             }
         }
-        .frame(width: 640, height: PlayerController.managerWindowHeight(deviceCount: player.instances.count))
+        .frame(width: 640, height: PlayerController.managerWindowHeight(deviceCount: player.instances.count,
+                                                                        needsSDKSetup: !player.sdkReadiness.isReady))
         .background(Color.panel)
         .foregroundStyle(Color.white)
         .preferredColorScheme(.dark)
         .ignoresSafeArea()
         .sheet(isPresented: $player.showingCreateSheet) {
             CreateDeviceSheet(player: player)
+        }
+        .sheet(isPresented: $player.showingSDKSetup) {
+            SDKSetupSheet(readiness: player.sdkReadiness,
+                          onRecheck: { _ = player.refreshSDKReadiness() },
+                          onDismiss: { player.showingSDKSetup = false })
+        }
+    }
+}
+
+struct SDKSetupSheet: View {
+    let readiness: SDKReadiness
+    let onRecheck: () -> Void
+    let onDismiss: () -> Void
+    @State private var copied = false
+    @State private var checkedOnce = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: readiness.isReady ? "checkmark.seal.fill" : "shippingbox.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(readiness.isReady ? Color.green : Color(rgb: 0x3887fc))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(readiness.isReady ? "Android SDK 環境已就緒" : "首次使用：安裝 Android SDK")
+                        .font(.title3.bold())
+                    Text("Nyx Player 不內含 Google 系統映像，啟動前需先備妥本機官方 Android SDK。")
+                        .font(.system(size: 12)).foregroundStyle(Color.secondaryLabel)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                statusRow("Android SDK 目錄", ok: readiness.sdkRoot != nil,
+                          detail: readiness.sdkRoot != nil ? readiness.displayPath : "未找到（預設 \(readiness.displayPath)）")
+                statusRow("Platform-Tools（adb）", ok: readiness.hasADB,
+                          detail: readiness.hasADB ? "已安裝" : "缺少 platform-tools/adb")
+                statusRow("Android Emulator", ok: readiness.hasEmulator,
+                          detail: readiness.hasEmulator ? "已安裝" : "缺少 emulator/emulator")
+                statusRow("Google Play ARM64 映像", ok: readiness.systemImage != nil,
+                          detail: readiness.systemImage ?? "缺少 \(readiness.targetImageID) Google Play (arm64)")
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.09)))
+
+            if !readiness.isReady {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("終端機一鍵安裝指令").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        Button(copied ? "已複製指令" : "複製指令") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(readiness.installCommand, forType: .string)
+                            copied = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+                        }
+                        .controlSize(.small)
+                        Button("開啟終端機") {
+                            let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+                            NSWorkspace.shared.openApplication(at: terminal, configuration: NSWorkspace.OpenConfiguration())
+                        }
+                        .controlSize(.small)
+                    }
+                    Text(readiness.installCommand)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Color(rgb: 0xd9e1ea))
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.08)))
+                    HStack(spacing: 6) {
+                        Text("也可改用 Android Studio 的 SDK Manager 安裝：")
+                            .font(.system(size: 11)).foregroundStyle(Color.secondaryLabel)
+                        Button("開啟 Android Studio 下載頁") {
+                            if let url = URL(string: "https://developer.android.com/studio") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.link).font(.system(size: 11))
+                    }
+                }
+            }
+
+            HStack {
+                Button("重新檢查") {
+                    checkedOnce = true
+                    onRecheck()
+                }
+                if checkedOnce && !readiness.isReady {
+                    Text("仍有缺漏項目，請完成安裝後再試")
+                        .font(.system(size: 11)).foregroundStyle(.orange)
+                }
+                Spacer()
+                Button(readiness.isReady ? "開始使用" : "稍後再說") { onDismiss() }
+                    .keyboardShortcut(readiness.isReady ? .defaultAction : .cancelAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(readiness.isReady ? Color.green : Color(rgb: 0x3887fc))
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .background(Color(rgb: 0x292c2c))
+        .foregroundStyle(.white)
+        .preferredColorScheme(.dark)
+    }
+
+    private func statusRow(_ title: String, ok: Bool, detail: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(ok ? Color.green : Color.orange)
+            Text(title).font(.system(size: 12, weight: .semibold)).frame(width: 158, alignment: .leading)
+            Text(detail).font(.system(size: 11.5)).foregroundStyle(ok ? Color.secondaryLabel : Color.orange)
+                .lineLimit(1).truncationMode(.middle)
         }
     }
 }

@@ -17,9 +17,9 @@ Apple Silicon Mac 上的輕量級 Android 多裝置管理器，以原生 SwiftUI
 
 前往 [GitHub Releases](https://github.com/jeromychu23/Nyx-Player/releases) 下載最新版 `Nyx-Player-<version>-arm64.dmg`，打開後將 `Nyx Player.app` 拖進 `Applications` 資料夾。
 
-### 2. 安裝 Android SDK 環境（必要）
+### 2. 安裝 Android SDK 環境（首次啟動引導）
 
-Nyx Player 使用本機官方 Android SDK，不包含 Google 系統映像。執行前請先準備 Apple Silicon（arm64）環境、macOS 14 以上與 Android SDK 元件：
+Nyx Player 不內含 Google 系統映像。若本機尚未安裝 Android SDK，首次開啟 App 或點擊啟動裝置時會自動彈出 **Android SDK 安裝引導視窗**，即時檢查缺漏元件並提供一鍵複製指令、開啟終端機與重新檢查。也可手動執行以下 CLI 安裝（需 Apple Silicon arm64、macOS 14 以上）：
 
 ```sh
 # 方式 A：使用 Homebrew 安裝 command-line tools（或直接用 Android Studio SDK Manager）
