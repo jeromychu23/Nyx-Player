@@ -112,6 +112,11 @@ enum CoreTestMain {
         run("device registry lifecycle", multi, multi.testDeviceRegistryBootstrapCreateRenameCloneAttachAndDelete)
         run("device registry symlink and schema guards", multi, multi.testDeviceRegistryRejectsSymlinksAndCorruptDocuments)
         run("multi-instance port leases and AVD isolation", multi, multi.testMultiInstancePortLeasesAndAVDIsolation)
+
+        let updates = UpdateCheckerTests()
+        run("semantic version parsing and comparison", updates, updates.testSemanticVersionParsingAndComparison)
+        run("GitHub release evaluation and URL validation", updates, updates.testEvaluateDetectsNewerReleaseAndValidatesGitHubURLs)
+        run("untrusted URLs and prerelease filtering", updates, updates.testEvaluateRejectsUntrustedURLsAndIgnoresPrereleases)
         CoreTestRunner.finish(testCount: count)
     }
 }

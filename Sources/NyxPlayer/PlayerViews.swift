@@ -131,6 +131,27 @@ struct ManagerView: View {
                 .background(Color.orange.opacity(0.14))
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
             }
+            if player.showsUpdateBanner, let update = player.availableUpdate {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 12)).foregroundStyle(Color(rgb: 0x3887fc))
+                    Text("有新版本 \(update.tag) 可供更新")
+                        .font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    Button("查看更新") { player.presentUpdateSheet() }
+                        .buttonStyle(.borderedProminent).controlSize(.small).tint(Color(rgb: 0x3887fc))
+                    Button { player.dismissUpdateBanner() } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.secondaryLabel)
+                    }
+                    .buttonStyle(.plain)
+                    .help("暫時隱藏")
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 38)
+                .background(Color(rgb: 0x3887fc).opacity(0.14))
+                Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(player.instances.enumerated()), id: \.element.id) { idx, device in
@@ -143,7 +164,8 @@ struct ManagerView: View {
             }
         }
         .frame(width: 640, height: PlayerController.managerWindowHeight(deviceCount: player.instances.count,
-                                                                        needsSDKSetup: !player.sdkReadiness.isReady))
+                                                                        needsSDKSetup: !player.sdkReadiness.isReady,
+                                                                        hasUpdateBanner: player.showsUpdateBanner))
         .background(Color.panel)
         .foregroundStyle(Color.white)
         .preferredColorScheme(.dark)
@@ -156,6 +178,70 @@ struct ManagerView: View {
                           onRecheck: { _ = player.refreshSDKReadiness() },
                           onDismiss: { player.showingSDKSetup = false })
         }
+        .sheet(isPresented: $player.showingUpdateSheet) {
+            if let update = player.availableUpdate {
+                UpdateSheet(currentVersion: UpdateChecker.currentBundleVersion(),
+                            release: update,
+                            onDismiss: { player.showingUpdateSheet = false })
+            }
+        }
+    }
+}
+
+struct UpdateSheet: View {
+    let currentVersion: String
+    let release: UpdateRelease
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 24))
+                    .foregroundStyle(Color(rgb: 0x3887fc))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("有新版本可用：\(release.tag)")
+                        .font(.title3.bold())
+                    Text("目前版本 v\(currentVersion) → 最新版本 \(release.tag)")
+                        .font(.system(size: 12)).foregroundStyle(Color.secondaryLabel)
+                }
+            }
+
+            if !release.notes.isEmpty {
+                ScrollView {
+                    Text(release.notes)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color(rgb: 0xd9e1ea))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 220)
+                .padding(12)
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.09)))
+            }
+
+            HStack {
+                Button("前往 GitHub") {
+                    NSWorkspace.shared.open(release.pageURL)
+                }
+                Spacer()
+                Button("稍後再說") { onDismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(release.dmgURL != nil ? "下載 DMG" : "前往下載") {
+                    NSWorkspace.shared.open(release.dmgURL ?? release.pageURL)
+                    onDismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .tint(Color(rgb: 0x3887fc))
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .background(Color(rgb: 0x292c2c))
+        .foregroundStyle(.white)
+        .preferredColorScheme(.dark)
     }
 }
 

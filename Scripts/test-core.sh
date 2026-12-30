@@ -34,7 +34,8 @@ swiftc \
     "$project_root/Sources/NyxPlayer/VideoLink.swift" \
     "$project_root/Sources/NyxPlayer/GameInput.swift" \
     "$project_root/Sources/NyxPlayer/GuestTextInput.swift" \
-    "$project_root/Sources/NyxPlayer/Keymap.swift"
+    "$project_root/Sources/NyxPlayer/Keymap.swift" \
+    "$project_root/Sources/NyxPlayer/UpdateChecker.swift"
 
 swiftc \
     -DNYX_CORE_FALLBACK \
@@ -54,6 +55,7 @@ swiftc \
     "$project_root/Tests/NyxPlayerTests/StorageLocationTests.swift" \
     "$project_root/Tests/NyxPlayerTests/CapacityTests.swift" \
     "$project_root/Tests/NyxPlayerTests/DeviceRegistryTests.swift" \
+    "$project_root/Tests/NyxPlayerTests/UpdateCheckerTests.swift" \
     "$project_root/Tests/NyxPlayerTests/CoreTestMain.swift"
 
 "$build_root/nyx-player-core-tests"

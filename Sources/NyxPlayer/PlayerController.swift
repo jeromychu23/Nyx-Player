@@ -10,7 +10,16 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     @Published var selectedID: String = DeviceRegistry.primaryID
     @Published var showingCreateSheet = false
     @Published var showingSDKSetup = false
+    @Published var showingUpdateSheet = false
     @Published private(set) var sdkReadiness: SDKReadiness
+    @Published private(set) var availableUpdate: UpdateRelease?
+    @Published private(set) var checkingUpdates = false
+    @Published private var dismissedUpdateTag: String?
+
+    var showsUpdateBanner: Bool {
+        guard let update = availableUpdate else { return false }
+        return dismissedUpdateTag != update.tag
+    }
 
     private var registryLoadError: String?
     private let activity = VMActivity()
@@ -118,9 +127,67 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         return CGSize(width: max(580, floor(fitWidth)), height: max(340, round(fitWidth / ratio) + 38))
     }
 
-    static func managerWindowHeight(deviceCount: Int, needsSDKSetup: Bool = false) -> CGFloat {
+    static func managerWindowHeight(deviceCount: Int, needsSDKSetup: Bool = false,
+                                    hasUpdateBanner: Bool = false) -> CGFloat {
         let rows = max(1, min(deviceCount, 3))
-        return CGFloat(39 + (needsSDKSetup ? 38 : 0) + rows * 145)
+        let banners = (needsSDKSetup ? 38 : 0) + (hasUpdateBanner ? 38 : 0)
+        return CGFloat(39 + banners + rows * 145)
+    }
+
+    func checkForUpdates(userInitiated: Bool) {
+        guard !checkingUpdates else { return }
+        checkingUpdates = true
+        UpdateChecker.check { [weak self] result in
+            guard let self else { return }
+            self.checkingUpdates = false
+            switch result {
+            case .available(let release):
+                let bannerBefore = self.showsUpdateBanner
+                self.availableUpdate = release
+                if userInitiated { self.dismissedUpdateTag = nil }
+                if bannerBefore != self.showsUpdateBanner { self.resizeManagerWindow() }
+                if userInitiated {
+                    self.manager?.makeKeyAndOrderFront(nil)
+                    self.showingUpdateSheet = true
+                }
+            case .upToDate(let current):
+                let bannerBefore = self.showsUpdateBanner
+                self.availableUpdate = nil
+                if bannerBefore != self.showsUpdateBanner { self.resizeManagerWindow() }
+                if userInitiated {
+                    let notice = NSAlert()
+                    notice.messageText = "目前已是最新版本"
+                    notice.informativeText = "Nyx Player v\(current) 已是最新版本。"
+                    notice.addButton(withTitle: "好")
+                    notice.runModal()
+                }
+            case .failed(let reason):
+                guard userInitiated else { return }
+                let prompt = NSAlert()
+                prompt.messageText = "無法檢查更新"
+                prompt.informativeText = reason
+                prompt.addButton(withTitle: "前往 GitHub Releases")
+                prompt.addButton(withTitle: "關閉").keyEquivalent = "\u{1b}"
+                if prompt.runModal() == .alertFirstButtonReturn {
+                    NSWorkspace.shared.open(UpdateChecker.releasesPageURL)
+                }
+            }
+        }
+    }
+
+    func dismissUpdateBanner() {
+        guard let tag = availableUpdate?.tag else { return }
+        dismissedUpdateTag = tag
+        resizeManagerWindow()
+    }
+
+    func presentUpdateSheet() {
+        guard availableUpdate != nil else {
+            checkForUpdates(userInitiated: true)
+            return
+        }
+        manager?.makeKeyAndOrderFront(nil)
+        showingUpdateSheet = true
     }
 
     @discardableResult
@@ -174,12 +241,16 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         else if args.contains("--home") { selected.navigate(.home) }
         else if args.contains("--settings") { selected.showSettings() }
         else if !sdkReadiness.isReady { showingSDKSetup = true }
+        if !args.contains("--no-update-check") {
+            checkForUpdates(userInitiated: false)
+        }
     }
 
     func resizeManagerWindow() {
         guard let manager else { return }
         let targetHeight = Self.managerWindowHeight(deviceCount: instances.count,
-                                                    needsSDKSetup: !sdkReadiness.isReady)
+                                                    needsSDKSetup: !sdkReadiness.isReady,
+                                                    hasUpdateBanner: showsUpdateBanner)
         var frame = manager.frame
         let delta = targetHeight - frame.height
         if abs(delta) < 1 { return }
@@ -562,6 +633,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         let app = NSMenu(title: "Nyx Player")
         app.addItem(withTitle: "關於 Nyx Player", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
                     keyEquivalent: "")
+        app.addItem(item("檢查更新…", #selector(checkForUpdatesManually)))
         app.addItem(.separator())
         app.addItem(item("新增裝置…", #selector(openNewDeviceSheet), "n"))
         app.addItem(item("裝置設定…", #selector(openPreferences), ","))
@@ -589,6 +661,7 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     }
 
     @objc private func revealManager() { manager?.makeKeyAndOrderFront(nil) }
+    @objc private func checkForUpdatesManually() { checkForUpdates(userInitiated: true) }
     @objc private func openNewDeviceSheet() { manager?.makeKeyAndOrderFront(nil); showingCreateSheet = true }
     @objc private func openSDKSetup() { presentSDKSetup() }
     @objc private func openPreferences() { selected.showSettings() }
@@ -628,6 +701,10 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
 
 extension PlayerController: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(checkForUpdatesManually) {
+            menuItem.title = checkingUpdates ? "正在檢查更新…" : "檢查更新…"
+            return !checkingUpdates
+        }
         if menuItem.action == #selector(stopSelected) { return selected.isActive }
         if menuItem.action == #selector(beginSelectedKeymapEditing) { return selected.ready && !selected.editingKeymap }
         if menuItem.action == #selector(toggleSelectedKeymap) {
