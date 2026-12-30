@@ -6,7 +6,7 @@ Apple Silicon Mac 上的輕量級 Android 多裝置管理器，以原生 SwiftUI
 
 ## 重點特色
 
-- **原生硬體加速與低耗電**：Metal + KosmicKrisp 渲染、MMAP 零拷貝畫面傳輸；背景自動降幀至 5 FPS，最小化暫停串流（0 FPS）。
+- **原生硬體加速與低耗電**：Metal + MoltenVK 渲染、MMAP 零拷貝畫面傳輸；背景自動降幀至 5 FPS，最小化暫停串流（0 FPS）。
 - **多裝置隔離管理**：可同時建立、複製與啟動多台獨立 64 GiB Google Play 裝置，各自隔離 AVD、連線埠與設定。
 - **遊戲操控與中文輸入**：支援鍵盤與 `GCExtendedGamepad` 手把映射、觸控板捏合／Option 拖曳縮放、Mac 中文輸入法組字貼上與 ⌘C 同步。
 - **快速啟動與空間管理**：支援選用 Quick Boot 快照恢復，以及離線 QCOW2 磁碟壓縮整理。

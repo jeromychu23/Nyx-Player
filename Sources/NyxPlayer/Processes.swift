@@ -219,12 +219,12 @@ struct Endpoints: Equatable {
         ]
         if fastGPU {
             switch gpuBackend {
-            case .metalMoltenAngle:
-                // Explicit MoltenVK fallback when specifically selected by the user.
+            case .metalGame, .metalMoltenAngle:
+                // Use MoltenVK by default: KosmicKrisp causes magenta texture corruption and
+                // VK_ERROR_DEVICE_LOST host aborts under Chromium Vulkan workloads.
                 env["ANDROID_EMU_VK_SELECT_ICD"] = "moltenvk"
-            case .metalGame, .metalKosmicAngle:
-                // Let Emulator 37 use its native KosmicKrisp Vulkan 1.3 driver so ANGLE WebView
-                // (e.g. Google Sign-In) does not hit MoltenVK VK_ERROR_FEATURE_NOT_PRESENT (-8).
+            case .metalKosmicAngle:
+                // Opt-in KosmicKrisp Vulkan 1.3 + ANGLE OpenGL ES 3.1 backend.
                 break
             }
         }
@@ -252,7 +252,7 @@ struct Endpoints: Equatable {
         if fastGPU {
             switch gpuBackend {
             case .metalGame:
-                // Native Apple Metal OpenGL ES 3.0 for games + KosmicKrisp Vulkan 1.3 for Google WebView ANGLE.
+                // Native Apple Metal OpenGL ES 3.0 for games/apps + MoltenVK Vulkan (avoiding KosmicKrisp device-lost crashes).
                 args += ["-feature", "-GuestAngle", "-feature", "Vulkan"]
             case .metalMoltenAngle:
                 // ANGLE over MoltenVK: supports Google Sign-In WebView without experimental KosmicKrisp.

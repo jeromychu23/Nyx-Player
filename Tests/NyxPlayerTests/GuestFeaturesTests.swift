@@ -51,15 +51,20 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(values["angle_gl_driver_selection_values"], GuestLoginGraphics.targetValues)
         XCTAssertEqual(forceStopped, ["com.google.android.gms"])
 
-        // Legacy 2-package managed selection upgrades cleanly to the 4-package list.
-        forceStopped.removeAll()
-        values["angle_gl_driver_selection_pkgs"] = "com.google.android.gms,com.android.vending"
-        values["angle_gl_driver_selection_values"] = "angle,angle"
-        values["nyx_managed_login_angle"] = "1"
-        try GuestLoginGraphics.apply(plan, shell: shell)
-        XCTAssertEqual(values["angle_gl_driver_selection_pkgs"], GuestLoginGraphics.targets)
-        XCTAssertEqual(values["angle_gl_driver_selection_values"], GuestLoginGraphics.targetValues)
-        XCTAssertEqual(forceStopped, ["com.google.android.gms"])
+        // Legacy 4-package and 2-package managed selections migrate cleanly to GMS-only ANGLE.
+        for (legacyPkgs, legacyVals) in [
+            ("com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview", "angle,angle,angle,angle"),
+            ("com.google.android.gms,com.android.vending", "angle,angle"),
+        ] {
+            forceStopped.removeAll()
+            values["angle_gl_driver_selection_pkgs"] = legacyPkgs
+            values["angle_gl_driver_selection_values"] = legacyVals
+            values["nyx_managed_login_angle"] = "1"
+            try GuestLoginGraphics.apply(plan, shell: shell)
+            XCTAssertEqual(values["angle_gl_driver_selection_pkgs"], GuestLoginGraphics.targets)
+            XCTAssertEqual(values["angle_gl_driver_selection_values"], GuestLoginGraphics.targetValues)
+            XCTAssertEqual(forceStopped, ["com.google.android.gms", "com.android.vending", "com.android.chrome"])
+        }
 
         try GuestLoginGraphics.apply(software, shell: shell)
         XCTAssertTrue(values.isEmpty)

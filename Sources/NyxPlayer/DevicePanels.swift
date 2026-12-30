@@ -135,7 +135,7 @@ struct PerformancePanel: View {
                         SettingPicker("渲染後端", $draft.performance.gpuBackend,
                                       PerformancePreferences.GPUBackend.allCases) { $0.rawValue }
                             .frame(width: 248)
-                        SettingNote("預設「Metal + KosmicKrisp」。個別遊戲或登入頁若異常，可改試其他後端。")
+                        SettingNote("預設「Metal + MoltenVK」。個別遊戲或登入頁若異常，可改試其他後端。")
                     }
                 }
             }

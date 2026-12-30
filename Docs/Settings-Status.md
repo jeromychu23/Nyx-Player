@@ -42,7 +42,7 @@ Nyx Player 1.2.0　·　2026-12-29
 | 代號 | 狀態 | 使用方式與限制 |
 | --- | --- | --- |
 | `resources` | 下次開機 | 均衡為 4 核、6 GB。自訂可選 2、4、6、8 核和 4、6、8 GB。恢復預設也會重設效能頁的其他選項。 |
-| `fastGPU` | 下次開機 | 預設開啟，Metal + MoltenVK，未自訂驅動時只為 Play 商店與服務選 ANGLE。另有 ANGLE + MoltenVK、ANGLE + KosmicKrisp。關閉時用 SDK `-gpu auto`，本機實測為軟體渲染。 |
+| `fastGPU` | 下次開機 | 預設開啟，Metal + MoltenVK，未自訂驅動時僅為 Google Play 服務選用 ANGLE。另有 ANGLE + MoltenVK、ANGLE + KosmicKrisp。關閉時用 SDK `-gpu auto`，本機實測為軟體渲染。 |
 | `refreshRate` | 下次開機 | 可選 30、60、90、120，預設 60。一般模式把高於 60 的選項限制在 60。 |
 | `throttleInBackground` | 已接上 | 預設開啟。失焦但可見時擷取 5 FPS；隱藏、最小化或完全遮蔽時停止擷取，回到前景恢復。關閉此選項則維持前景模式。 |
 | `muteWhenMinimized` | 已接上 | 預設關閉。開啟後縮到 Dock 時將 Android 媒體音量降到零，還原時不覆蓋使用者手動調高的音量。 |

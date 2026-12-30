@@ -99,20 +99,22 @@ struct GuestFeaturePlan: Equatable {
     }
 }
 
-// Native Metal exposes ES 3.0. Use ANGLE over KosmicKrisp Vulkan for Google/WebView ES 3.1
-// while keeping OpenGL ES games on native Metal.
+// Native Metal exposes ES 3.0. Route only Google Play Services onto ANGLE so Sign-In WebView
+// avoids EGL_BAD_CONFIG without forcing Chrome (GPU crash loop) or Play Store (inverted UI) onto MoltenVK ANGLE.
 enum GuestLoginGraphics {
     private static let packages = "angle_gl_driver_selection_pkgs"
     private static let drivers = "angle_gl_driver_selection_values"
-    static let targets = "com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview"
-    static let targetValues = "angle,angle,angle,angle"
-    private static let legacyTargets = "com.google.android.gms,com.android.vending"
-    private static let legacyValues = "angle,angle"
+    static let targets = "com.google.android.gms"
+    static let targetValues = "angle"
+    private static let legacySelections: [(apps: String, values: String)] = [
+        ("com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview", "angle,angle,angle,angle"),
+        ("com.google.android.gms,com.android.vending", "angle,angle"),
+    ]
     private static let marker = "nyx_managed_login_angle"
 
     private static func isOwnedSelection(apps: String, values: String) -> Bool {
         (apps == targets && values == targetValues) ||
-            (apps == legacyTargets && values == legacyValues)
+            legacySelections.contains { $0.apps == apps && $0.values == values }
     }
 
     // Reconcile at boot: Android may still have pending settings writes when QEMU exits.
@@ -134,11 +136,13 @@ enum GuestLoginGraphics {
                 }
             } else if apps != targets || values != targetValues {
                 try writeSelection(shell: shell)
-                _ = try? shell(["am", "force-stop", "com.google.android.gms"])
+                for pkg in ["com.google.android.gms", "com.android.vending", "com.android.chrome"] {
+                    _ = try? shell(["am", "force-stop", pkg])
+                }
             }
         } else if apps == "null", values == "null" {
             try writeSelection(shell: shell)
-            // Restart pre-warmed Play Services UI so WebView picks up ANGLE instead of ES 3.0.
+            // Restart pre-warmed Play Services UI so Sign-In WebView picks up ANGLE instead of ES 3.0.
             _ = try? shell(["am", "force-stop", "com.google.android.gms"])
         }
     }
