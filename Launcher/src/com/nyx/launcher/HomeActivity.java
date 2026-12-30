@@ -30,6 +30,7 @@ import java.util.Set;
 
 public final class HomeActivity extends Activity {
     private static final String PLAY_STORE_PACKAGE = "com.android.vending";
+    private static final String CHROME_PACKAGE = "com.android.chrome";
     private static final int GRID_LEFT_DP = 75;
     private static final int GRID_TOP_DP = 66;
     private static final int GRID_RIGHT_DP = 40;
@@ -117,25 +118,26 @@ public final class HomeActivity extends Activity {
             return;
         }
         appGrid.removeAllViews();
-        addPlayStoreTile();
+        addPinnedTile(PLAY_STORE_PACKAGE, "Google Play");
+        addPinnedTile(CHROME_PACKAGE, "Chrome");
         for (LaunchableApp app : findUserApps()) {
             addTile(app.label, app.icon, app.packageName, app.launchIntent);
         }
     }
 
-    private void addPlayStoreTile() {
+    private void addPinnedTile(String packageName, String label) {
         PackageManager packageManager = getPackageManager();
-        Intent launchIntent = packageManager.getLaunchIntentForPackage(PLAY_STORE_PACKAGE);
+        Intent launchIntent = packageManager.getLaunchIntentForPackage(packageName);
         if (launchIntent == null) {
             return;
         }
         Drawable icon;
         try {
-            icon = packageManager.getApplicationIcon(PLAY_STORE_PACKAGE);
+            icon = packageManager.getApplicationIcon(packageName);
         } catch (PackageManager.NameNotFoundException exception) {
             return;
         }
-        addTile("Google Play", icon, PLAY_STORE_PACKAGE, launchIntent);
+        addTile(label, icon, packageName, launchIntent);
     }
 
     private List<LaunchableApp> findUserApps() {
@@ -154,6 +156,7 @@ public final class HomeActivity extends Activity {
             String packageName = applicationInfo.packageName;
             if (getPackageName().equals(packageName)
                     || PLAY_STORE_PACKAGE.equals(packageName)
+                    || CHROME_PACKAGE.equals(packageName)
                     || (applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0
                     || !seenPackages.add(packageName)) {
                 continue;

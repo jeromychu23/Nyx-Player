@@ -1,6 +1,6 @@
 # Nyx Launcher
 
-A minimal Android HOME launcher for the isolated Nyx Android emulator. It uses the supplied PNG as a full-screen `CENTER_CROP` wallpaper, places Google Play first, and follows it with launchable non-system apps installed by the user.
+A minimal Android HOME launcher for the isolated Nyx Android emulator. It uses the supplied PNG as a full-screen `CENTER_CROP` wallpaper, places Google Play and Chrome first, and follows them with launchable non-system apps installed by the user.
 
 The project uses only the local Android SDK and Android Studio JBR. It has no Gradle project, network dependency, account access, or Android runtime permissions.
 
@@ -42,7 +42,7 @@ To change the default launcher later, open Android Settings and choose **Apps > 
 
 - The wallpaper fills the display and crops from its center.
 - Status and navigation bars remain transparent with white system icons.
-- Google Play uses the installed `com.android.vending` application icon and occupies the first grid position.
+- Google Play (`com.android.vending`) and Chrome (`com.android.chrome`, when installed) occupy the first grid positions using their installed application icons.
 - Launchable user-installed apps follow in label order. System apps and Nyx Launcher itself are excluded.
 - The grid refreshes whenever HOME resumes, wraps for the current display width, and scrolls vertically. Android recreates the layout when the display rotates or its density changes.
 - Missing or blocked activities show a short message instead of crashing HOME.
