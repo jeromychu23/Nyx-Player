@@ -40,6 +40,7 @@ struct PlayerFiles {
     var avdHome: URL { android.appendingPathComponent("avd") }
     var avd: URL { avdHome.appendingPathComponent(avdName + ".avd") }
     var discovery: URL { root.appendingPathComponent("Library/Caches/TemporaryItems/avd/running") }
+    var mesaShaderCache: URL { root.appendingPathComponent("Library/Caches/mesa-shader-cache", isDirectory: true) }
     var imagePin: URL { root.appendingPathComponent("system-image") }
     static let avdName = "Nyx_Tablet"
 
@@ -173,6 +174,16 @@ struct PlayerFiles {
         if contents.contains("hardware-qemu.ini.lock") && !recoverAbandonedEmulator() {
             throw PlayerError("Android 裝置仍在使用中。請等它完全關機後再試。")
         }
+        if !fastGPU {
+            let library = root.appendingPathComponent("Library", isDirectory: true)
+            let caches = library.appendingPathComponent("Caches", isDirectory: true)
+            for dir in [library, caches, mesaShaderCache] {
+                try rejectSymlink(dir)
+                try manager.createDirectory(at: dir, withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+            }
+            try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: mesaShaderCache.path)
+        }
         let diskGiB = try diskSizeGiB()
         try Self.privateWrite(Data(sdk.image.utf8), to: imagePin)
         let descriptor = "avd.ini.encoding=UTF-8\npath=\(avd.path)\ntarget=\(sdk.image)\n"
@@ -189,7 +200,7 @@ struct PlayerFiles {
         hw.device.manufacturer=\(handset.brand)
         hw.device.name=\(handset.model)
         hw.gpu.enabled=yes
-        hw.gpu.mode=\(fastGPU ? "host" : "auto")
+        hw.gpu.mode=\(fastGPU ? "host" : "lavapipe")
         hw.initialOrientation=\(screen.width >= screen.height ? "landscape" : "portrait")
         hw.keyboard=yes
         hw.lcd.density=\(screen.dpi)

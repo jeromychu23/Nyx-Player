@@ -234,9 +234,73 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "Metal + MoltenVK · 擷取 1600 × 900 · 上限 60 FPS")
         let legacyJSON = Data(#""Metal + KosmicKrisp（遊戲穩定）""#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(PerformancePreferences.GPUBackend.self, from: legacyJSON), .metalGame)
-        settings.display.enhancedGraphics = true
         settings.performance.fastGPU = false
-        XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "軟體相容模式 · 擷取 2560 × 1440 · 上限 120 FPS")
+        XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "Lavapipe（CPU 軟體） · 擷取 1280 × 720 · 上限 60 FPS")
+        settings.display.enhancedGraphics = true
+        XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "Lavapipe（CPU 軟體） · 擷取 2560 × 1440 · 上限 60 FPS")
+    }
+
+    func testScreenSpecScalingForSoftwareMode() {
+        XCTAssertEqual(ScreenSpec(3840, 2160, 540).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 720, 180))
+        XCTAssertEqual(ScreenSpec(2560, 1440, 360).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 720, 180))
+        XCTAssertEqual(ScreenSpec(1920, 1080, 280).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 720, 187))
+        XCTAssertEqual(ScreenSpec(1600, 900, 240).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 720, 192))
+
+        XCTAssertEqual(ScreenSpec(2160, 3840, 720).scaled(maxLongestEdge: 1280), ScreenSpec(720, 1280, 240))
+        XCTAssertEqual(ScreenSpec(1440, 2560, 480).scaled(maxLongestEdge: 1280), ScreenSpec(720, 1280, 240))
+        XCTAssertEqual(ScreenSpec(1080, 1920, 360).scaled(maxLongestEdge: 1280), ScreenSpec(720, 1280, 240))
+        XCTAssertEqual(ScreenSpec(900, 1600, 300).scaled(maxLongestEdge: 1280), ScreenSpec(720, 1280, 240))
+
+        XCTAssertEqual(ScreenSpec(2000, 2000, 400).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 1280, 256))
+        XCTAssertEqual(ScreenSpec(1280, 720, 240).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 720, 240))
+        XCTAssertEqual(ScreenSpec(800, 600, 160).scaled(maxLongestEdge: 1280), ScreenSpec(800, 600, 160))
+
+        XCTAssertEqual(ScreenSpec(4096, 320, 120).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 320, 120))
+        XCTAssertEqual(ScreenSpec(320, 4096, 960).scaled(maxLongestEdge: 1280), ScreenSpec(320, 1280, 300))
+        XCTAssertEqual(ScreenSpec(2000, 1001, 300).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 640, 192))
+        XCTAssertEqual(ScreenSpec(2000, 1013, 300).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 656, 192))
+
+        let scaledCandidates = ScreenSpec.tablets + ScreenSpec.phones + [
+            ScreenSpec(2000, 2000, 400),
+            ScreenSpec(4096, 320, 120),
+            ScreenSpec(320, 4096, 960),
+            ScreenSpec(2000, 1001, 300),
+            ScreenSpec(2000, 1013, 300)
+        ]
+        for candidate in scaledCandidates {
+            let scaled = candidate.scaled(maxLongestEdge: ScreenSpec.softwareMaxLongestEdge)
+            XCTAssertTrue(scaled.valid)
+            XCTAssertEqual(scaled.width % 16, 0)
+            XCTAssertEqual(scaled.height % 16, 0)
+            XCTAssertTrue(max(scaled.width, scaled.height) <= ScreenSpec.softwareMaxLongestEdge)
+        }
+    }
+
+    func testSoftwareModeRuntimePlanScreenRefreshAndSummary() throws {
+        var settings = PlayerSettings()
+        settings.performance.fastGPU = false
+        settings.profile.refreshRate = 120
+        settings.display.enhancedGraphics = false
+
+        let standard = try settings.runtimePlan
+        XCTAssertEqual(standard.screen, ScreenSpec(1280, 720, 180))
+        XCTAssertEqual(standard.effectiveRefreshRate, 60)
+        XCTAssertEqual(standard.guest.emulatorGPU, "lavapipe")
+        XCTAssertEqual(standard.graphicsSummary, "Lavapipe（CPU 軟體） · 擷取 1280 × 720 · 上限 60 FPS")
+
+        settings.display.enhancedGraphics = true
+        let enhanced = try settings.runtimePlan
+        XCTAssertEqual(enhanced.screen, ScreenSpec(2560, 1440, 360))
+        XCTAssertEqual(enhanced.effectiveRefreshRate, 60)
+        XCTAssertEqual(enhanced.graphicsSummary, "Lavapipe（CPU 軟體） · 擷取 2560 × 1440 · 上限 60 FPS")
+
+        settings.display.enhancedGraphics = false
+        settings.profile.refreshRate = 30
+        XCTAssertEqual(try settings.runtimePlan.effectiveRefreshRate, 30)
+
+        settings.display.kind = .phone
+        settings.display.phone = ScreenSpec(1440, 2560, 480)
+        XCTAssertEqual(try settings.runtimePlan.screen, ScreenSpec(720, 1280, 240))
     }
 
     func testDocumentedFeatureSupportMatchesAllPanels() throws {

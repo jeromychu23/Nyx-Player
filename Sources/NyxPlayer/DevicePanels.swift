@@ -128,7 +128,7 @@ struct PerformancePanel: View {
                 amount("運行記憶體", $draft.profile.memoryGB, [4, 6, 8], "GB")
             }.padding(.leading, 140)
             SettingToggle(title: "GPU 快速運算", feature: .fastGPU, value: $draft.performance.fastGPU,
-                          note: "啟用 Apple Silicon 硬體 GPU 大幅降低 CPU 負載。關閉則切回軟體相容模式。")
+                          note: "啟用 Apple Silicon 硬體 GPU。關閉改用 Lavapipe（CPU 軟體），一般模式長邊限 1280 px、上限 60 FPS。")
             if draft.performance.fastGPU {
                 SettingRow("渲染後端", .fastGPU) {
                     VStack(alignment: .leading, spacing: 4) {

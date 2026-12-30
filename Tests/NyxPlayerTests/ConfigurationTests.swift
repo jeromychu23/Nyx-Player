@@ -166,4 +166,51 @@ final class ConfigurationTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: files.avd, withDestinationURL: external)
         XCTAssertThrowsError(try files.configure(.defaultProfile, sdk: sdk))
     }
+
+    func testConfigureSoftwareModeWritesLavapipeAndPreparesPrivateShaderCache() throws {
+        let root = try TestSupport.temporaryDirectory(self)
+        let manager = FileManager.default
+        let sdk = try TestSupport.makeSDK(at: root.appendingPathComponent("sdk"))
+
+        let hwFiles = PlayerFiles(root: root.appendingPathComponent("hw-player"))
+        try hwFiles.configure(.defaultProfile, sdk: sdk, fastGPU: true)
+        XCTAssertFalse(manager.fileExists(atPath: hwFiles.mesaShaderCache.path))
+
+        let swFiles = PlayerFiles(root: root.appendingPathComponent("sw-player"))
+        try swFiles.configure(.defaultProfile, sdk: sdk, fastGPU: false)
+        let ini = try String(contentsOf: swFiles.avd.appendingPathComponent("config.ini"), encoding: .utf8)
+        XCTAssertTrue(ini.contains("hw.gpu.mode=lavapipe\n"))
+        XCTAssertFalse(ini.contains("hw.gpu.mode=host"))
+        XCTAssertFalse(ini.contains("hw.gpu.mode=auto"))
+
+        var isDir: ObjCBool = false
+        XCTAssertTrue(manager.fileExists(atPath: swFiles.mesaShaderCache.path, isDirectory: &isDir))
+        XCTAssertTrue(isDir.boolValue)
+        let mode = try XCTUnwrap((try manager.attributesOfItem(
+            atPath: swFiles.mesaShaderCache.path)[.posixPermissions] as? NSNumber)?.intValue)
+        XCTAssertEqual(mode & 0o777, 0o700)
+        XCTAssertNoThrow(try swFiles.configure(.defaultProfile, sdk: sdk, fastGPU: false))
+
+        let external = root.appendingPathComponent("external-cache", isDirectory: true)
+        try manager.createDirectory(at: external, withIntermediateDirectories: true)
+
+        let linkedLeaf = PlayerFiles(root: root.appendingPathComponent("linked-leaf"))
+        try manager.createDirectory(at: linkedLeaf.mesaShaderCache.deletingLastPathComponent(),
+                                    withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: linkedLeaf.mesaShaderCache, withDestinationURL: external)
+        XCTAssertThrowsError(try linkedLeaf.configure(.defaultProfile, sdk: sdk, fastGPU: false))
+
+        let linkedCaches = PlayerFiles(root: root.appendingPathComponent("linked-caches"))
+        let cachesParent = linkedCaches.root.appendingPathComponent("Library", isDirectory: true)
+        try manager.createDirectory(at: cachesParent, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: cachesParent.appendingPathComponent("Caches"),
+                                       withDestinationURL: external)
+        XCTAssertThrowsError(try linkedCaches.configure(.defaultProfile, sdk: sdk, fastGPU: false))
+
+        let linkedLibrary = PlayerFiles(root: root.appendingPathComponent("linked-library"))
+        try linkedLibrary.prepare()
+        try manager.createSymbolicLink(at: linkedLibrary.root.appendingPathComponent("Library"),
+                                       withDestinationURL: external)
+        XCTAssertThrowsError(try linkedLibrary.configure(.defaultProfile, sdk: sdk, fastGPU: false))
+    }
 }

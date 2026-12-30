@@ -202,9 +202,18 @@ struct Endpoints: Equatable {
         throw PlayerError("找不到可用的 Android 連線埠，請先關閉未使用的模擬器。")
     }
 
+    static func softwareRenderThreads(guestCores: Int, fastGPU: Bool,
+                                      hostCPUs: Int = ProcessInfo.processInfo.activeProcessorCount) -> Int {
+        if fastGPU { return max(1, min(guestCores, 4)) }
+        let hostBudget = max(1, hostCPUs - 2)
+        let target = max(guestCores, hostCPUs / 2)
+        return max(1, min(hostBudget, target, 8))
+    }
+
     func environment(files: PlayerFiles, sdk: AndroidSDK,
                      cores: Int = Profile.defaultProfile.cores, fastGPU: Bool = true,
-                     gpuBackend: PerformancePreferences.GPUBackend = .metalGame) -> [String: String] {
+                     gpuBackend: PerformancePreferences.GPUBackend = .metalGame,
+                     hostCPUs: Int = ProcessInfo.processInfo.activeProcessorCount) -> [String: String] {
         var env = [
             "HOME": files.root.path, "LANG": "en_US.UTF-8",
             "PATH": sdk.adb.deletingLastPathComponent().path + ":/usr/bin:/bin:/usr/sbin:/sbin",
@@ -214,8 +223,7 @@ struct Endpoints: Equatable {
             "ANDROID_AVD_HOME": files.avdHome.path, "ANDROID_ADB_SERVER_PORT": String(adb),
             "ADB_SERVER_SOCKET": "tcp:\(adb)", "ADB_MDNS": "0", "ADB_MDNS_AUTO_CONNECT": "0",
             "ADB_USB": "0", "ADB_LOCAL_TRANSPORT_MAX_PORT": "5553",
-            // Cap Lavapipe / LLVMpipe worker threads so software fallback never saturates all host cores.
-            "LP_NUM_THREADS": String(max(1, min(cores, 4)))
+            "LP_NUM_THREADS": String(Self.softwareRenderThreads(guestCores: cores, fastGPU: fastGPU, hostCPUs: hostCPUs))
         ]
         if fastGPU {
             switch gpuBackend {
@@ -224,9 +232,11 @@ struct Endpoints: Equatable {
                 // VK_ERROR_DEVICE_LOST host aborts under Chromium Vulkan workloads.
                 env["ANDROID_EMU_VK_SELECT_ICD"] = "moltenvk"
             case .metalKosmicAngle:
-                // Opt-in KosmicKrisp Vulkan 1.3 + ANGLE OpenGL ES 3.1 backend.
                 break
             }
+        } else {
+            env["GALLIVM_PERF"] = "brilinear,rho_approx"
+            env["MESA_SHADER_CACHE_DIR"] = files.mesaShaderCache.path
         }
         return env
     }
@@ -240,7 +250,7 @@ struct Endpoints: Equatable {
             "-avd", avdName, "-no-window", "-no-boot-anim", "-no-metrics",
             "-port", String(console), "-grpc", String(grpc), "-grpc-use-token",
             "-cores", String(profile.cores), "-memory", String(profile.memoryGB * 1024),
-            "-gpu", fastGPU ? "host" : "auto"
+            "-gpu", fastGPU ? "host" : "lavapipe"
         ]
         switch quickBoot {
         case .disabled: args.append("-no-snapshot")
@@ -258,9 +268,10 @@ struct Endpoints: Equatable {
                 // ANGLE over MoltenVK: supports Google Sign-In WebView without experimental KosmicKrisp.
                 args += ["-feature", "GuestAngle", "-feature", "Vulkan"]
             case .metalKosmicAngle:
-                // Experimental KosmicKrisp Metal 4 + ANGLE OpenGL ES 3.1.
                 args += ["-feature", "GuestAngle", "-feature", "Vulkan", "-feature", "-GLPipeChecksum"]
             }
+        } else {
+            args += ["-feature", "GuestAngle", "-feature", "Vulkan"]
         }
         args += ["-vsync-rate", String(vsync)]
         return args

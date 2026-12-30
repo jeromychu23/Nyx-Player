@@ -38,15 +38,64 @@ final class ProcessesTests: XCTestCase {
         XCTAssertEqual(env["ADB_MDNS"], "0")
         XCTAssertEqual(env["LP_NUM_THREADS"], "4")
         XCTAssertEqual(env["ANDROID_EMU_VK_SELECT_ICD"], "moltenvk")
-        XCTAssertEqual(endpoints.environment(files: files, sdk: sdk, cores: 4, fastGPU: true,
-                                             gpuBackend: .metalMoltenAngle)["ANDROID_EMU_VK_SELECT_ICD"], "moltenvk")
-        XCTAssertNil(endpoints.environment(files: files, sdk: sdk, cores: 4, fastGPU: true,
-                                           gpuBackend: .metalKosmicAngle)["ANDROID_EMU_VK_SELECT_ICD"])
-        XCTAssertEqual(endpoints.environment(files: files, sdk: sdk, cores: 2, fastGPU: false)["LP_NUM_THREADS"], "2")
-        XCTAssertEqual(endpoints.environment(files: files, sdk: sdk, cores: 8, fastGPU: false)["LP_NUM_THREADS"], "4")
+        XCTAssertNil(env["GALLIVM_PERF"])
+        XCTAssertNil(env["MESA_SHADER_CACHE_DIR"])
+        let moltenEnv = endpoints.environment(files: files, sdk: sdk, cores: 4, fastGPU: true,
+                                              gpuBackend: .metalMoltenAngle)
+        XCTAssertEqual(moltenEnv["ANDROID_EMU_VK_SELECT_ICD"], "moltenvk")
+        XCTAssertNil(moltenEnv["GALLIVM_PERF"])
+        XCTAssertNil(moltenEnv["MESA_SHADER_CACHE_DIR"])
+        let kosmicEnv = endpoints.environment(files: files, sdk: sdk, cores: 4, fastGPU: true,
+                                              gpuBackend: .metalKosmicAngle)
+        XCTAssertNil(kosmicEnv["ANDROID_EMU_VK_SELECT_ICD"])
+        XCTAssertNil(kosmicEnv["GALLIVM_PERF"])
+        XCTAssertNil(kosmicEnv["MESA_SHADER_CACHE_DIR"])
+        XCTAssertEqual(endpoints.environment(files: files, sdk: sdk, cores: 2, fastGPU: false,
+                                             hostCPUs: 4)["LP_NUM_THREADS"], "2")
+        XCTAssertEqual(endpoints.environment(files: files, sdk: sdk, cores: 8, fastGPU: false,
+                                             hostCPUs: 12)["LP_NUM_THREADS"], "8")
         XCTAssertFalse(env["PATH", default: ""].contains("/usr/local/bin"))
         XCTAssertEqual(endpoints.adbTarget,
                        ["-H", "127.0.0.1", "-P", String(endpoints.adb), "-s", endpoints.serial])
+    }
+
+    func testSoftwareRenderThreadsAndEnvironment() throws {
+        let cases: [(hostCPUs: Int, guestCores: Int, expected: Int)] = [
+            (4, 2, 2), (4, 4, 2), (4, 8, 2),
+            (8, 2, 4), (8, 4, 4), (8, 8, 6),
+            (12, 2, 6), (12, 4, 6), (12, 8, 8),
+            (18, 2, 8), (18, 4, 8), (18, 8, 8),
+            (2, 4, 1)
+        ]
+        for entry in cases {
+            XCTAssertEqual(
+                Endpoints.softwareRenderThreads(guestCores: entry.guestCores, fastGPU: false,
+                                                hostCPUs: entry.hostCPUs),
+                entry.expected,
+                "hostCPUs=\(entry.hostCPUs) guestCores=\(entry.guestCores)")
+        }
+        XCTAssertEqual(Endpoints.softwareRenderThreads(guestCores: 2, fastGPU: true, hostCPUs: 18), 2)
+        XCTAssertEqual(Endpoints.softwareRenderThreads(guestCores: 4, fastGPU: true, hostCPUs: 18), 4)
+        XCTAssertEqual(Endpoints.softwareRenderThreads(guestCores: 8, fastGPU: true, hostCPUs: 18), 4)
+
+        let root = try TestSupport.temporaryDirectory(self)
+        let files = PlayerFiles(root: root.appendingPathComponent("player"))
+        let sdk = try TestSupport.makeSDK(at: root.appendingPathComponent("sdk"))
+        let endpoints = Endpoints(console: 5584, adb: 49152, grpc: 49153)
+
+        let softwareEnv = endpoints.environment(files: files, sdk: sdk, cores: 4, fastGPU: false, hostCPUs: 12)
+        XCTAssertEqual(softwareEnv["LP_NUM_THREADS"], "6")
+        XCTAssertEqual(softwareEnv["GALLIVM_PERF"], "brilinear,rho_approx")
+        XCTAssertEqual(softwareEnv["MESA_SHADER_CACHE_DIR"], files.mesaShaderCache.path)
+        XCTAssertNil(softwareEnv["ANDROID_EMU_VK_SELECT_ICD"])
+
+        for backend in PerformancePreferences.GPUBackend.allCases {
+            let hardwareEnv = endpoints.environment(files: files, sdk: sdk, cores: 8, fastGPU: true,
+                                                    gpuBackend: backend, hostCPUs: 18)
+            XCTAssertEqual(hardwareEnv["LP_NUM_THREADS"], "4")
+            XCTAssertNil(hardwareEnv["GALLIVM_PERF"])
+            XCTAssertNil(hardwareEnv["MESA_SHADER_CACHE_DIR"])
+        }
     }
 
     func testEmulatorArgumentsPinPortsProfileAndHeadlessMode() {
@@ -70,10 +119,10 @@ final class ProcessesTests: XCTestCase {
         XCTAssertTrue(kosmicArgs.contains("-GLPipeChecksum"))
 
         let softwareArgs = endpoints.emulatorArguments(.defaultProfile, fastGPU: false, refreshRate: 60)
-        XCTAssertEqual(value(after: "-gpu", in: softwareArgs), "auto")
-        XCTAssertFalse(softwareArgs.contains("GuestAngle"))
+        XCTAssertEqual(value(after: "-gpu", in: softwareArgs), "lavapipe")
+        XCTAssertEqual(features(in: softwareArgs), ["GuestAngle", "Vulkan"])
         XCTAssertFalse(softwareArgs.contains("-GuestAngle"))
-        XCTAssertFalse(softwareArgs.contains("Vulkan"))
+        XCTAssertFalse(softwareArgs.contains("-GLPipeChecksum"))
     }
 
     func testDiscoveryAcceptsOnlyOwnedAVDAndExactPorts() throws {
@@ -265,5 +314,19 @@ final class ProcessesTests: XCTestCase {
             return nil
         }
         return arguments[index + 1]
+    }
+
+    private func features(in arguments: [String]) -> [String] {
+        var result = [String]()
+        var index = 0
+        while index + 1 < arguments.count {
+            if arguments[index] == "-feature" {
+                result.append(arguments[index + 1])
+                index += 2
+            } else {
+                index += 1
+            }
+        }
+        return result
     }
 }

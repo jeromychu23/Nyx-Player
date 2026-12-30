@@ -232,7 +232,7 @@ struct GraphicsGuide: View {
                 .foregroundStyle(.secondary)
             Divider()
             section("解析度與幀率", "建議先用 2560 × 1440、60 Hz。一般模式擷取最長邊 1600 px，最高 60 FPS。需要清晰文字或 90／120 Hz 時，開啟高畫質並在「效能」選幀率。卡頓時先降至 1920 × 1080、60 Hz。")
-            section("GPU 與登入 WebView", "預設使用 Metal + MoltenVK，未自訂驅動時僅為 Google Play 服務選用 ANGLE，讓 Chrome、Play 商店與遊戲維持原生渲染。登入白屏時可試 ANGLE + MoltenVK；需要 ES 3.1 時也可試 ANGLE + KosmicKrisp。仍異常可關閉 GPU 快速運算，改用較耗 CPU 的相容模式。變更後請儲存並重新開機。")
+            section("GPU 與登入 WebView", "預設使用 Metal + MoltenVK，未自訂驅動時僅為 Google Play 服務選用 ANGLE，讓 Chrome、Play 商店與遊戲維持原生渲染。登入白屏時可試 ANGLE + MoltenVK；需要 ES 3.1 時也可試 ANGLE + KosmicKrisp。仍異常可關閉 GPU 快速運算，改用 Lavapipe（CPU 軟體）渲染，一般模式自動降至最長邊 1280 px、更新率上限固定 60 FPS（高畫質可維持原解析度）。變更後請儲存並重新開機。")
             section("實測範圍與遊戲", "預設模式可顯示桌面、Play 商店及 Google 帳號輸入頁。《棕色塵埃 2》2.41.13 在 M5 Pro、MoltenVK、2560 × 1440／60 Hz 測過登入動畫。貼圖異常時先切回預設模式；這不是戰鬥幀率保證。")
             Text("Host FPS 是 Mac 端處理的影格數；Guest Hz 是開機時 Android 回報的更新率，並非遊戲實際幀率。")
                 .foregroundStyle(.secondary)

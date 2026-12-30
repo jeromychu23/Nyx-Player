@@ -69,7 +69,7 @@ struct GuestFeaturePlan: Equatable {
         self.gpuBackend = gpuBackend
     }
 
-    var emulatorGPU: String { fastGPU ? "host" : "auto" }
+    var emulatorGPU: String { fastGPU ? "host" : "lavapipe" }
 
     static func normalizePhoneNumber(_ input: String) throws -> String? {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)

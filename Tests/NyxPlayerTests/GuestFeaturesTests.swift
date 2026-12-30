@@ -10,6 +10,9 @@ final class GuestFeaturesTests: XCTestCase {
                                         muteWhenMinimized: false, fastGPU: true)
         XCTAssertEqual(plan.phoneNumber, "447700900123")
         XCTAssertEqual(plan.emulatorGPU, "host")
+        let software = try GuestFeaturePlan(phoneNumber: "", cutout: .none,
+                                            muteWhenMinimized: false, fastGPU: false)
+        XCTAssertEqual(software.emulatorGPU, "lavapipe")
         XCTAssertNil(try GuestFeaturePlan.normalizePhoneNumber("  "))
         XCTAssertThrowsError(try GuestFeaturePlan.normalizePhoneNumber("12+34"))
         XCTAssertThrowsError(try GuestFeaturePlan.normalizePhoneNumber("１２３"))

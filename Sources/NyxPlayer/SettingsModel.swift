@@ -83,12 +83,27 @@ struct ScreenSpec: Codable, Equatable, Hashable {
         self.width = width; self.height = height; self.dpi = dpi
     }
     static let defaultTablet = ScreenSpec(Profile.width, Profile.height, Profile.density)
+    static let softwareMaxLongestEdge = 1280
     static let tablets = [ScreenSpec(3840, 2160, 540), .defaultTablet,
                           ScreenSpec(1920, 1080, 280), ScreenSpec(1600, 900, 240)]
     static let phones = [ScreenSpec(2160, 3840, 720), ScreenSpec(1440, 2560, 480),
                          ScreenSpec(1080, 1920, 360), ScreenSpec(900, 1600, 300)]
     var dimensions: String { "\(width) × \(height)" }
     var valid: Bool { (320...4096).contains(width) && (320...4096).contains(height) && (120...960).contains(dpi) }
+
+    func scaled(maxLongestEdge: Int) -> ScreenSpec {
+        let longest = max(width, height)
+        guard longest > maxLongestEdge else { return self }
+        let scale = Double(maxLongestEdge) / Double(longest)
+        func aligned(_ value: Int) -> Int {
+            let rounded = Int((Double(value) * scale / 16.0).rounded()) * 16
+            return max(320, min(4096, rounded))
+        }
+        let scaledWidth = width >= height ? maxLongestEdge : aligned(width)
+        let scaledHeight = height >= width ? maxLongestEdge : aligned(height)
+        let scaledDPI = max(120, min(960, Int((Double(dpi) * scale).rounded())))
+        return ScreenSpec(scaledWidth, scaledHeight, scaledDPI)
+    }
 }
 
 struct DisplayPreferences: Codable, Equatable {
@@ -248,7 +263,10 @@ struct PlayerSettings: Codable, Equatable {
                                              muteWhenMinimized: performance.muteWhenMinimized,
                                              fastGPU: performance.fastGPU,
                                              gpuBackend: performance.gpuBackend)
-            return RuntimePlan(profile: profile, handset: device.handset, screen: display.selection, guest: guest,
+            let effectiveScreen = !guest.fastGPU && !display.enhancedGraphics
+                ? display.selection.scaled(maxLongestEdge: ScreenSpec.softwareMaxLongestEdge)
+                : display.selection
+            return RuntimePlan(profile: profile, handset: device.handset, screen: effectiveScreen, guest: guest,
                                preferADB5555: developer.preferADB5555,
                                enhancedGraphics: display.enhancedGraphics, quickBoot: performance.quickBoot)
         }
@@ -264,14 +282,13 @@ struct RuntimePlan: Equatable, CustomStringConvertible {
     let enhancedGraphics: Bool
     let quickBoot: Bool
 
-    /// Align guest VSync with the host capture budget to avoid redundant guest rendering.
     var effectiveRefreshRate: Int {
-        enhancedGraphics ? profile.refreshRate : min(profile.refreshRate, 60)
+        guest.fastGPU && enhancedGraphics ? profile.refreshRate : min(profile.refreshRate, 60)
     }
 
     var graphicsSummary: String {
         let capture = VideoLink.captureSize(screen: screen, enhancedGraphics: enhancedGraphics)
-        let renderer = guest.fastGPU ? guest.gpuBackend.shortTitle : "軟體相容模式"
+        let renderer = guest.fastGPU ? guest.gpuBackend.shortTitle : "Lavapipe（CPU 軟體）"
         return "\(renderer) · 擷取 \(capture.width) × \(capture.height) · 上限 \(effectiveRefreshRate) FPS"
     }
 
