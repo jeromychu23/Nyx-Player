@@ -209,6 +209,7 @@ final class VideoLink {
     private let screen: ScreenSpec
     private let foregroundFPS: Int
     private let mmapFileURL: URL?
+    private let onClose: (() -> Void)?
 
     var running: Bool { child.isRunning && !stateLock.withLock { closed } }
     var hasFrame: Bool { stateLock.withLock { receivedFrame } }
@@ -217,9 +218,11 @@ final class VideoLink {
     init(url: URL, env: [String: String], connection: Connection,
          profile: Profile = .defaultProfile, screen: ScreenSpec = .defaultTablet,
          enhancedGraphics: Bool = false, shmDirectory: URL? = nil,
+         onClose: (() -> Void)? = nil,
          onRawFrame: @escaping RawFrameHandler) throws {
         self.screen = screen
         self.connection = connection
+        self.onClose = onClose
         let capture = Self.captureSize(screen: screen, enhancedGraphics: enhancedGraphics)
         foregroundFPS = enhancedGraphics ? profile.refreshRate : min(profile.refreshRate, 60)
 
@@ -249,6 +252,7 @@ final class VideoLink {
             if let mmapURL { try? FileManager.default.removeItem(at: mmapURL) }
             throw PlayerError("無法連接 Android 畫面。")
         }
+        child.terminationHandler = { [weak self] _ in self?.markClosed() }
 
         let maxBytes = capture.width * capture.height * 4
         DispatchQueue.global(qos: .userInteractive).async { [weak self, pipe = output.fileHandleForReading] in
@@ -330,7 +334,19 @@ final class VideoLink {
                 max(1, Int((Double(screen.height) * scale).rounded())))
     }
 
-    private func markClosed() { stateLock.withLock { closed = true } }
+    private func markClosed() {
+        let shouldNotify = stateLock.withLock { () -> Bool in
+            guard !closed else { return false }
+            closed = true
+            return true
+        }
+        if shouldNotify { onClose?() }
+    }
+
+    @discardableResult
+    func setBackgroundQoS(_ enabled: Bool) -> Bool {
+        Child.setBackgroundQoS(child, enabled: enabled)
+    }
 
     // Invoked off the main queue only for an explicit user copy. Do not read
     // the clipboard continuously or pass credentials through command arguments.

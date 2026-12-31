@@ -214,6 +214,92 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(RendererClassification.parseGPUMode(from: "hw.cpu.ncore = 4\nhw.gpu.mode = lavapipe\n"), "lavapipe")
         XCTAssertEqual(RendererClassification.parseGPUMode(from: "hw.gpu.mode=host\n"), "host")
         XCTAssertNil(RendererClassification.parseGPUMode(from: "hw.cpu.ncore = 4\n"))
+        #if !canImport(XCTest)
+        testDisableUnusedRadiosRunsBestEffortCommands()
+        testGuestPowerControllerTransitionsIdempotencyAndShutdownRestore()
+        #endif
+    }
+
+    func testDisableUnusedRadiosRunsBestEffortCommands() {
+        var commands = [[String]]()
+        GuestRadioController.disableUnusedRadios { command in
+            commands.append(command)
+            if command.contains("ble_scan_always_enabled") {
+                throw PlayerError("transient settings error")
+            }
+            return ""
+        }
+        XCTAssertEqual(commands, [
+            ["settings", "put", "global", "ble_scan_always_enabled", "0"],
+            ["settings", "put", "global", "wifi_scan_always_enabled", "0"],
+            ["cmd", "bluetooth_manager", "disable"]
+        ])
+    }
+
+    func testGuestPowerControllerTransitionsIdempotencyAndShutdownRestore() {
+        let power = GuestPowerController()
+        var commands = [[String]]()
+        func record(_ command: [String]) -> String {
+            commands.append(command)
+            return ""
+        }
+
+        XCTAssertFalse(power.isSleeping)
+        power.setPaused(false, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(commands.isEmpty)
+
+        power.setPaused(true, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["input", "keyevent", "KEYCODE_SLEEP"],
+            ["settings", "put", "system", "peak_refresh_rate", "30.0"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(true, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(power.isSleeping)
+        XCTAssertTrue(commands.isEmpty)
+
+        power.setPaused(false, effectiveRefreshRate: 60, shell: record)
+        XCTAssertFalse(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["settings", "put", "system", "peak_refresh_rate", "60.0"],
+            ["input", "keyevent", "KEYCODE_WAKEUP"],
+            ["wm", "dismiss-keyguard"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(false, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(commands.isEmpty)
+
+        power.setPaused(true, effectiveRefreshRate: 30, shell: record)
+        XCTAssertTrue(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["input", "keyevent", "KEYCODE_SLEEP"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(false, effectiveRefreshRate: 30, shell: record)
+        XCTAssertFalse(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["input", "keyevent", "KEYCODE_WAKEUP"],
+            ["wm", "dismiss-keyguard"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(true, effectiveRefreshRate: 120, shell: record)
+        commands.removeAll()
+        power.restoreBeforeShutdown(effectiveRefreshRate: 120, shell: record)
+        XCTAssertFalse(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["settings", "put", "system", "peak_refresh_rate", "120.0"],
+            ["input", "keyevent", "KEYCODE_WAKEUP"],
+            ["wm", "dismiss-keyguard"]
+        ])
+
+        commands.removeAll()
+        power.restoreBeforeShutdown(effectiveRefreshRate: 120, shell: record)
+        XCTAssertTrue(commands.isEmpty)
     }
 }
 

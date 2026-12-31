@@ -147,7 +147,8 @@ struct PlayerFiles {
 
     /// Called only while this app holds the exclusive lock for its own VM.
     func configure(_ profile: Profile, sdk: AndroidSDK, screen: ScreenSpec = .defaultTablet,
-                   fastGPU: Bool = true, refreshRate: Int? = nil, handset: Handset = .standard) throws {
+                   fastGPU: Bool = true, refreshRate: Int? = nil, handset: Handset = .standard,
+                   enableCellular: Bool = false) throws {
         try handset.validate()
         let effectiveRefreshRate = refreshRate ?? profile.refreshRate
         guard Self.validAVDName(avdName), profile.supported, screen.valid,
@@ -220,6 +221,8 @@ struct PlayerFiles {
         hw.camera.back=none
         hw.camera.front=none
         hw.audioInput=no
+        hw.gps=no
+        hw.gsmModem=\(enableCellular ? "yes" : "no")
         image.sysdir.1=\(sdk.imagePath)/
         showDeviceFrame=no
         skin.dynamic=yes

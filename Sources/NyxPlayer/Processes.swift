@@ -223,6 +223,7 @@ struct Endpoints: Equatable {
             "ANDROID_AVD_HOME": files.avdHome.path, "ANDROID_ADB_SERVER_PORT": String(adb),
             "ADB_SERVER_SOCKET": "tcp:\(adb)", "ADB_MDNS": "0", "ADB_MDNS_AUTO_CONNECT": "0",
             "ADB_USB": "0", "ADB_LOCAL_TRANSPORT_MAX_PORT": "5553",
+            "TOKIO_WORKER_THREADS": "2",
             "LP_NUM_THREADS": String(Self.softwareRenderThreads(guestCores: cores, fastGPU: fastGPU, hostCPUs: hostCPUs))
         ]
         if fastGPU {
@@ -295,6 +296,14 @@ enum Child {
         child.standardError = FileHandle.nullDevice
         try child.run()
         return child
+    }
+
+    @discardableResult
+    static func setBackgroundQoS(_ child: Process?, enabled: Bool) -> Bool {
+        guard let child, child.isRunning else { return false }
+        let pid = child.processIdentifier
+        guard pid > 0 else { return false }
+        return Darwin.setpriority(PRIO_DARWIN_PROCESS, id_t(pid), enabled ? PRIO_DARWIN_BG : 0) == 0
     }
 
     static func stop(_ child: Process?, grace: TimeInterval = 3) {

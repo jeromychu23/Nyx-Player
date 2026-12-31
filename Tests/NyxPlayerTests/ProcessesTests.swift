@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 #if canImport(XCTest)
 import XCTest
 #endif
@@ -36,6 +37,7 @@ final class ProcessesTests: XCTestCase {
         XCTAssertEqual(env["ADB_SERVER_SOCKET"], "tcp:\(endpoints.adb)")
         XCTAssertEqual(env["ADB_USB"], "0")
         XCTAssertEqual(env["ADB_MDNS"], "0")
+        XCTAssertEqual(env["TOKIO_WORKER_THREADS"], "2")
         XCTAssertEqual(env["LP_NUM_THREADS"], "4")
         XCTAssertEqual(env["ANDROID_EMU_VK_SELECT_ICD"], "moltenvk")
         XCTAssertNil(env["GALLIVM_PERF"])
@@ -296,6 +298,71 @@ final class ProcessesTests: XCTestCase {
                               token: String(repeating: "x", count: 16_384))
         XCTAssertNil(Connection(discovery: value, files: files,
                                 consolePort: 5584, grpcPort: 49153))
+        #if !canImport(XCTest)
+        try testChildBackgroundQoSTogglesDarwinBackgroundPriority()
+        try testVideoLinkBackgroundQoSAndSingleCloseCallback()
+        #endif
+    }
+
+    func testChildBackgroundQoSTogglesDarwinBackgroundPriority() throws {
+        XCTAssertFalse(Child.setBackgroundQoS(nil, enabled: true))
+
+        let sleeper = try Child.launch(URL(fileURLWithPath: "/bin/sleep"), ["30"], env: [:])
+        addTeardownBlock { Child.stop(sleeper, grace: 0.2) }
+        let pid = sleeper.processIdentifier
+        XCTAssertTrue(pid > 0)
+
+        func taskPriority(_ targetPID: Int32) throws -> Int32 {
+            var info = proc_taskinfo()
+            let size = Int32(MemoryLayout<proc_taskinfo>.stride)
+            guard proc_pidinfo(targetPID, PROC_PIDTASKINFO, 0, &info, size) == size else {
+                throw PlayerError("proc_pidinfo failed for pid \(targetPID)")
+            }
+            return info.pti_priority
+        }
+
+        let baseline = try taskPriority(pid)
+        XCTAssertTrue(baseline > 4)
+
+        XCTAssertTrue(Child.setBackgroundQoS(sleeper, enabled: true))
+        XCTAssertEqual(try taskPriority(pid), 4)
+
+        XCTAssertTrue(Child.setBackgroundQoS(sleeper, enabled: false))
+        XCTAssertEqual(try taskPriority(pid), baseline)
+
+        Child.stop(sleeper, grace: 0.2)
+        XCTAssertFalse(Child.setBackgroundQoS(sleeper, enabled: true))
+    }
+
+    func testVideoLinkBackgroundQoSAndSingleCloseCallback() throws {
+        let root = try TestSupport.temporaryDirectory(self)
+        let files = PlayerFiles(root: root.appendingPathComponent("player"))
+        try FileManager.default.createDirectory(at: files.avd, withIntermediateDirectories: true)
+        let connection = try XCTUnwrap(Connection(
+            discovery: discovery(files: files, console: 5584, grpc: 49153, token: "bridge-token"),
+            files: files, consolePort: 5584, grpcPort: 49153))
+        let fakeBridge = root.appendingPathComponent("fake-bridge.sh")
+        try Data("#!/bin/sh\nIFS= read -r _token\nsleep 30\n".utf8).write(to: fakeBridge)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeBridge.path)
+
+        let closeLock = NSLock()
+        var closeCount = 0
+        let closed = DispatchSemaphore(value: 0)
+        let link = try VideoLink(url: fakeBridge, env: [:], connection: connection,
+                                 onClose: {
+                                     closeLock.withLock { closeCount += 1 }
+                                     closed.signal()
+                                 },
+                                 onRawFrame: { _, _, _, _, _ in })
+        addTeardownBlock { link.close() }
+
+        XCTAssertTrue(link.setBackgroundQoS(true))
+        XCTAssertTrue(link.setBackgroundQoS(false))
+
+        link.close()
+        XCTAssertEqual(closed.wait(timeout: .now() + 2), .success)
+        link.close()
+        XCTAssertEqual(closeLock.withLock { closeCount }, 1)
     }
 
     private func discovery(files: PlayerFiles, console: Int, grpc: Int, token: String) -> String {

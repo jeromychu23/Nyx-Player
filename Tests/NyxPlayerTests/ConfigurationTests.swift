@@ -131,10 +131,33 @@ final class ConfigurationTests: XCTestCase {
         for sensor in ["hw.sensors.light=no", "hw.sensors.pressure=no", "hw.sensors.humidity=no",
                        "hw.sensors.proximity=no", "hw.sensors.magnetic_field=no",
                        "hw.sensors.magnetic_field_uncalibrated=no", "hw.sensors.gyroscope_uncalibrated=no",
-                       "hw.sensors.temperature=no", "hw.gpu.mode=host", "hw.lcd.vsync=60"] {
+                       "hw.sensors.temperature=no", "hw.gps=no", "hw.gsmModem=no",
+                       "hw.gpu.mode=host", "hw.lcd.vsync=60"] {
             XCTAssertTrue(ini.contains(sensor), sensor)
         }
         XCTAssertEqual(try String(contentsOf: files.imagePin, encoding: .utf8), "android-37.0")
+        #if !canImport(XCTest)
+        try testConfigurePrunesRadiosAndTogglesCellularModem()
+        #endif
+    }
+
+    func testConfigurePrunesRadiosAndTogglesCellularModem() throws {
+        let root = try TestSupport.temporaryDirectory(self)
+        let files = PlayerFiles(root: root.appendingPathComponent("player"))
+        let sdk = try TestSupport.makeSDK(at: root.appendingPathComponent("sdk"))
+        let configURL = files.avd.appendingPathComponent("config.ini")
+
+        try files.configure(.defaultProfile, sdk: sdk)
+        let defaultINI = try String(contentsOf: configURL, encoding: .utf8)
+        XCTAssertTrue(defaultINI.contains("hw.gps=no\n"))
+        XCTAssertTrue(defaultINI.contains("hw.gsmModem=no\n"))
+        XCTAssertFalse(defaultINI.contains("hw.gsmModem=yes\n"))
+
+        try files.configure(.defaultProfile, sdk: sdk, enableCellular: true)
+        let cellularINI = try String(contentsOf: configURL, encoding: .utf8)
+        XCTAssertTrue(cellularINI.contains("hw.gps=no\n"))
+        XCTAssertTrue(cellularINI.contains("hw.gsmModem=yes\n"))
+        XCTAssertFalse(cellularINI.contains("hw.gsmModem=no\n"))
     }
 
     func testConfigureRefusesForeignAVDAndActiveSDKLock() throws {

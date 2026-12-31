@@ -163,6 +163,51 @@ enum GuestLoginGraphics {
     }
 }
 
+enum GuestRadioController {
+    static func disableUnusedRadios(shell: ([String]) throws -> String) {
+        _ = try? shell(["settings", "put", "global", "ble_scan_always_enabled", "0"])
+        _ = try? shell(["settings", "put", "global", "wifi_scan_always_enabled", "0"])
+        _ = try? shell(["cmd", "bluetooth_manager", "disable"])
+    }
+}
+
+final class GuestPowerController {
+    private let lock = NSLock()
+    private var sleeping = false
+    private var loweredRefreshRate = false
+
+    var isSleeping: Bool {
+        lock.withLock { sleeping }
+    }
+
+    func setPaused(_ paused: Bool, effectiveRefreshRate: Int, shell: ([String]) throws -> String) {
+        lock.withLock {
+            if paused, !sleeping {
+                guard (try? shell(["input", "keyevent", "KEYCODE_SLEEP"])) != nil else { return }
+                if effectiveRefreshRate > 30,
+                   (try? shell(["settings", "put", "system", "peak_refresh_rate", "30.0"])) != nil {
+                    loweredRefreshRate = true
+                }
+                sleeping = true
+            } else if !paused, sleeping {
+                if loweredRefreshRate,
+                   (try? shell(["settings", "put", "system", "peak_refresh_rate", "\(effectiveRefreshRate).0"])) != nil {
+                    loweredRefreshRate = false
+                }
+                let woke = (try? shell(["input", "keyevent", "KEYCODE_WAKEUP"])) != nil
+                _ = try? shell(["wm", "dismiss-keyguard"])
+                if woke {
+                    sleeping = false
+                }
+            }
+        }
+    }
+
+    func restoreBeforeShutdown(effectiveRefreshRate: Int, shell: ([String]) throws -> String) {
+        setPaused(false, effectiveRefreshRate: effectiveRefreshRate, shell: shell)
+    }
+}
+
 enum GuestCutoutController {
     private static let prefix = "com.android.internal.display.cutout.emulation."
     private static let supported = [prefix + "corner", prefix + "tall"]

@@ -38,11 +38,14 @@ final class Runtime {
     private let lock = NSLock()
     private let wake = DispatchSemaphore(value: 0)
     private var cancelled = false
+    private var shuttingDown = false
     private var actions = [Destination]()
     private var needsStorageReading = false
     private var videoMode: VideoPowerMode = .active
+    private var preventAppNap = false
     private var muteRequested = false
     private let silencer = GuestAudioSilencer(enabled: true)
+    private let guestPower = GuestPowerController()
     private var video: VideoLink?
     private var server: Process?
     private var emulator: Process?
@@ -50,6 +53,7 @@ final class Runtime {
     private var quickBoot: QuickBootSession?
     private var reachedReady = false
     private var stopping: Bool { lock.withLock { cancelled } }
+    private var backgroundQoSLocked: Bool { !cancelled && !shuttingDown && (videoMode != .active) && !preventAppNap }
     var usingMMAP: Bool { lock.withLock { video?.usedMMAP ?? false } }
 
     init(files: PlayerFiles, plan: RuntimePlan, bridge: URL, launcher: URL,
@@ -100,11 +104,18 @@ final class Runtime {
         wake.signal()
     }
 
-    func setVideoMode(_ mode: VideoPowerMode) {
+    func setVideoMode(_ mode: VideoPowerMode, preventAppNap: Bool = false) {
         let changed = lock.withLock { () -> Bool in
-            guard mode != videoMode else { return false }
+            let modeChanged = mode != videoMode
+            let napChanged = preventAppNap != self.preventAppNap
+            guard modeChanged || napChanged else { return false }
             videoMode = mode
-            video?.setMode(mode)
+            self.preventAppNap = preventAppNap
+            if modeChanged { video?.setMode(mode) }
+            let backgroundQoS = backgroundQoSLocked
+            Child.setBackgroundQoS(emulator, enabled: backgroundQoS)
+            Child.setBackgroundQoS(server, enabled: backgroundQoS)
+            _ = video?.setBackgroundQoS(backgroundQoS)
             return true
         }
         if changed { wake.signal() }
@@ -175,12 +186,18 @@ final class Runtime {
     }
 
     private func run(_ destination: Destination) throws {
+        lock.withLock { shuttingDown = false }
         emit(.progress("準備 Android 裝置", 0.08))
         try files.configure(profile, sdk: sdk, screen: plan.screen,
-                            fastGPU: plan.guest.fastGPU, refreshRate: plan.effectiveRefreshRate, handset: plan.handset)
+                            fastGPU: plan.guest.fastGPU, refreshRate: plan.effectiveRefreshRate,
+                            handset: plan.handset, enableCellular: plan.guest.phoneNumber != nil)
         let adbProcess = try Child.launch(sdk.adb, ["-L", "tcp:\(ports.adb)", "server", "nodaemon"],
                                           env: environment)
-        server = adbProcess
+        adbProcess.terminationHandler = { [weak self] _ in self?.wake.signal() }
+        lock.withLock {
+            server = adbProcess
+            Child.setBackgroundQoS(adbProcess, enabled: backgroundQoSLocked)
+        }
         try wait(12, failure: "專用 ADB 服務未能啟動。") {
             let args = ["-anP", "-p", String(adbProcess.processIdentifier), "-iTCP:\(ports.adb)", "-sTCP:LISTEN"]
             let bound = try? Child.capture(URL(fileURLWithPath: "/usr/sbin/lsof"), args, env: environment)
@@ -202,7 +219,11 @@ final class Runtime {
                                                           refreshRate: plan.effectiveRefreshRate,
                                                           quickBoot: boot.mode),
                                   env: environment)
-        emulator = vm
+        vm.terminationHandler = { [weak self] _ in self?.wake.signal() }
+        lock.withLock {
+            emulator = vm
+            Child.setBackgroundQoS(vm, enabled: backgroundQoSLocked)
+        }
         let path = files.discovery.appendingPathComponent("pid_\(vm.processIdentifier).ini")
         var link: Connection?
         try wait(boot.mode == .restore ? 20 : 55, failure: "找不到這台裝置的本機影像連線，已停止啟動。") {
@@ -243,6 +264,7 @@ final class Runtime {
         }
         do { try GuestLoginGraphics.apply(plan.guest, shell: { try self.shell($0) }) }
         catch { warnings.append("無法套用 Google 登入相容設定，請改用 ANGLE + MoltenVK。") }
+        GuestRadioController.disableUnusedRadios(shell: { try self.shell($0) })
         try installHome()
         do { _ = try shell(["settings", "put", "global", "device_name", "'\(plan.handset.name)'"]) }
         catch { warnings.append("無法更新 Android 裝置名稱。") }
@@ -274,8 +296,8 @@ final class Runtime {
         else if let warning = warnings.first { emit(.notice(warning)) }
 
         var restarts = 0
-        var lastMuteRequest = false
-        var lastGuestPausedRate = false
+        var appliedMute = false
+        var appliedMode: VideoPowerMode = .active
         while !stopping {
             try checkChildren()
             if lock.withLock({ video?.running }) != true {
@@ -287,14 +309,14 @@ final class Runtime {
                 defer { needsStorageReading = false }
                 return (actions.isEmpty ? nil : actions.removeFirst(), muteRequested, needsStorageReading, videoMode)
             }
-            let wantsPausedRate = (currentMode == .paused) && plan.effectiveRefreshRate > 30
-            if lastGuestPausedRate != wantsPausedRate {
-                lastGuestPausedRate = wantsPausedRate
-                let targetHz = wantsPausedRate ? 30 : plan.effectiveRefreshRate
-                _ = try? shell(["settings", "put", "system", "peak_refresh_rate", "\(targetHz).0"])
+            if appliedMode != currentMode {
+                appliedMode = currentMode
+                guestPower.setPaused(currentMode == .paused,
+                                     effectiveRefreshRate: plan.effectiveRefreshRate,
+                                     shell: { try self.shell($0) })
             }
-            if lastMuteRequest != shouldMute {
-                lastMuteRequest = shouldMute
+            if appliedMute != shouldMute {
+                appliedMute = shouldMute
                 do { try silencer.setMinimized(shouldMute, runADB: { try self.adb($0) }) }
                 catch { emit(.notice(error.localizedDescription)) }
             }
@@ -308,9 +330,19 @@ final class Runtime {
                     do { try open(command) }
                     catch { emit(.notice("無法完成操作，請稍後再試。")) }
                 }
-            } else {
-                // User actions and shutdown wake immediately. Only poll for unexpected child exits.
-                _ = wake.wait(timeout: .now() + 0.75)
+            }
+            let shouldWait = lock.withLock {
+                !cancelled &&
+                actions.isEmpty &&
+                !needsStorageReading &&
+                muteRequested == appliedMute &&
+                videoMode == appliedMode &&
+                server?.isRunning == true &&
+                emulator?.isRunning == true &&
+                video?.running == true
+            }
+            if shouldWait {
+                wake.wait()
             }
         }
     }
@@ -321,10 +353,13 @@ final class Runtime {
         let stream = try VideoLink(url: bridge, env: environment, connection: connection,
                                    profile: profile, screen: plan.screen,
                                    enhancedGraphics: plan.enhancedGraphics,
-                                   shmDirectory: shmDir, onRawFrame: onRawFrame)
+                                   shmDirectory: shmDir,
+                                   onClose: { [weak self] in self?.wake.signal() },
+                                   onRawFrame: onRawFrame)
         lock.withLock {
             video = stream
             if videoMode != .active { stream.setMode(videoMode) }
+            _ = stream.setBackgroundQoS(backgroundQoSLocked)
         }
         try wait(15, failure: "無法接收 Android 畫面，請檢查 Emulator 版本。") {
             guard stream.running else { throw PlayerError("影像元件已結束，請檢查 Emulator 與程式套件版本。") }
@@ -420,14 +455,19 @@ final class Runtime {
     private func shutdown() {
         defer { portLease.release() }
         let stream = lock.withLock { () -> VideoLink? in
+            shuttingDown = true
+            Child.setBackgroundQoS(emulator, enabled: false)
+            Child.setBackgroundQoS(server, enabled: false)
             defer { video = nil }
             return video
         }
+        _ = stream?.setBackgroundQoS(false)
         stream?.close()
         if verified, emulator?.isRunning == true, server?.isRunning == true,
            let name = try? adb(["emu", "avd", "name"], timeout: 2),
            name.split(whereSeparator: \.isNewline).first == Substring(files.avdName) {
-            _ = try? shell(["settings", "put", "system", "peak_refresh_rate", "\(plan.effectiveRefreshRate).0"], timeout: 2)
+            guestPower.restoreBeforeShutdown(effectiveRefreshRate: plan.effectiveRefreshRate,
+                                             shell: { try self.shell($0, timeout: 2) })
             try? silencer.setMinimized(false, runADB: { try self.adb($0) })
             _ = try? adb(["emu", "kill"], timeout: 3)
             let saving = plan.quickBoot && reachedReady && stopping
@@ -449,8 +489,10 @@ final class Runtime {
             files.recoverAbandonedEmulator(exitedChild: emulator)
         }
         Child.stop(server)
-        emulator = nil
-        server = nil
+        lock.withLock {
+            emulator = nil
+            server = nil
+        }
         verified = false
         quickBoot = nil
     }
