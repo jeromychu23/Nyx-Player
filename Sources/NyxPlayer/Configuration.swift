@@ -50,9 +50,6 @@ struct PlayerFiles {
 
     static var local: Self {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        if Bundle.main.bundleIdentifier == "local.nyx.player.qa" {
-            return Self(root: Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("QA Device"))
-        }
         return Self(root: dir.appendingPathComponent("Nyx Player", isDirectory: true))
     }
 

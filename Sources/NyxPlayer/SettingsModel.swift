@@ -364,10 +364,14 @@ extension PlayerFiles: SettingsBackend {
         return settings
     }
 
+    private func verifyExistingSettingsReadable() throws {
+        _ = try loadSettings()
+    }
+
     func saveSettings(_ settings: PlayerSettings) throws {
         try settings.validate()
         try prepare()
-        _ = try loadSettings()
+        try verifyExistingSettingsReadable()
         try saveDocument(JSONEncoder().encode(settings), to: settingsURL)
     }
 

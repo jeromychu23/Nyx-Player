@@ -77,11 +77,11 @@ type command struct {
 type framePolicy struct {
 	mu            sync.Mutex
 	mode          videoMode
-	foregroundFPS int
-	backgroundFPS int
-	lastFrame     time.Time
-	changed       chan struct{}
-	cancelMode    context.CancelFunc
+	foregroundFPS    int
+	backgroundFPS    int
+	scheduledFrameAt time.Time
+	changed          chan struct{}
+	cancelMode       context.CancelFunc
 }
 
 func newFramePolicy(fps int) *framePolicy {
@@ -121,7 +121,7 @@ func (p *framePolicy) configureMode(next videoMode, fps int) error {
 	p.mu.Lock()
 	pauseChanged := (p.mode == modePaused) != (next == modePaused)
 	if p.mode != next || (fps != 0 && p.foregroundFPS != fps) {
-		p.lastFrame = time.Time{}
+		p.scheduledFrameAt = time.Time{}
 	}
 	p.mode = next
 	if fps != 0 {
@@ -158,11 +158,11 @@ func (p *framePolicy) canEmit(now time.Time) bool {
 	if p.mode == modeActive {
 		fps = p.foregroundFPS
 	}
-	if p.lastFrame.IsZero() {
+	if p.scheduledFrameAt.IsZero() {
 		return true
 	}
 	interval := time.Second / time.Duration(fps)
-	return now.Sub(p.lastFrame) >= interval-interval/3
+	return now.Sub(p.scheduledFrameAt) >= interval-interval/3
 }
 
 func (p *framePolicy) delay(now time.Time) time.Duration {
@@ -175,10 +175,10 @@ func (p *framePolicy) delay(now time.Time) time.Duration {
 	if p.mode == modeActive {
 		fps = p.foregroundFPS
 	}
-	if p.lastFrame.IsZero() {
+	if p.scheduledFrameAt.IsZero() {
 		return 0
 	}
-	remaining := time.Second/time.Duration(fps) - now.Sub(p.lastFrame)
+	remaining := time.Second/time.Duration(fps) - now.Sub(p.scheduledFrameAt)
 	if remaining < 0 {
 		return 0
 	}
@@ -188,15 +188,15 @@ func (p *framePolicy) delay(now time.Time) time.Duration {
 func (p *framePolicy) markFrame(now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.mode == modeActive && !p.lastFrame.IsZero() {
+	if p.mode == modeActive && !p.scheduledFrameAt.IsZero() {
 		interval := time.Second / time.Duration(p.foregroundFPS)
-		next := p.lastFrame.Add(interval)
+		next := p.scheduledFrameAt.Add(interval)
 		if now.Sub(next) < interval {
-			p.lastFrame = next
+			p.scheduledFrameAt = next
 			return
 		}
 	}
-	p.lastFrame = now
+	p.scheduledFrameAt = now
 }
 
 type rpcClient interface {
