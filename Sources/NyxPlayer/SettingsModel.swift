@@ -83,6 +83,7 @@ struct ScreenSpec: Codable, Equatable, Hashable {
         self.width = width; self.height = height; self.dpi = dpi
     }
     static let defaultTablet = ScreenSpec(Profile.width, Profile.height, Profile.density)
+    static let standardMaxLongestEdge = 1600
     static let softwareMaxLongestEdge = 1280
     static let tablets = [ScreenSpec(3840, 2160, 540), .defaultTablet,
                           ScreenSpec(1920, 1080, 280), ScreenSpec(1600, 900, 240)]
@@ -91,12 +92,13 @@ struct ScreenSpec: Codable, Equatable, Hashable {
     var dimensions: String { "\(width) × \(height)" }
     var valid: Bool { (320...4096).contains(width) && (320...4096).contains(height) && (120...960).contains(dpi) }
 
-    func scaled(maxLongestEdge: Int) -> ScreenSpec {
+    func scaled(maxLongestEdge: Int, alignment: Int = 16) -> ScreenSpec {
         let longest = max(width, height)
         guard longest > maxLongestEdge else { return self }
         let scale = Double(maxLongestEdge) / Double(longest)
+        let step = max(1, alignment)
         func aligned(_ value: Int) -> Int {
-            let rounded = Int((Double(value) * scale / 16.0).rounded()) * 16
+            let rounded = Int((Double(value) * scale / Double(step)).rounded()) * step
             return max(320, min(4096, rounded))
         }
         let scaledWidth = width >= height ? maxLongestEdge : aligned(width)
@@ -159,10 +161,10 @@ struct PerformancePreferences: Codable, Equatable {
     var gpuBackend = GPUBackend.metalGame
     var throttleInBackground = true
     var muteWhenMinimized = false
-    var quickBoot = false
+    var quickBoot = true
 
     init(level: Level = .balanced, fastGPU: Bool = true, gpuBackend: GPUBackend = .metalGame,
-         throttleInBackground: Bool = true, muteWhenMinimized: Bool = false, quickBoot: Bool = false) {
+         throttleInBackground: Bool = true, muteWhenMinimized: Bool = false, quickBoot: Bool = true) {
         self.level = level
         self.fastGPU = fastGPU
         self.gpuBackend = gpuBackend
@@ -263,9 +265,15 @@ struct PlayerSettings: Codable, Equatable {
                                              muteWhenMinimized: performance.muteWhenMinimized,
                                              fastGPU: performance.fastGPU,
                                              gpuBackend: performance.gpuBackend)
-            let effectiveScreen = !guest.fastGPU && !display.enhancedGraphics
-                ? display.selection.scaled(maxLongestEdge: ScreenSpec.softwareMaxLongestEdge)
-                : display.selection
+            let effectiveScreen: ScreenSpec
+            if display.enhancedGraphics {
+                effectiveScreen = display.selection
+            } else if guest.fastGPU {
+                effectiveScreen = display.selection.scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge,
+                                                           alignment: 4)
+            } else {
+                effectiveScreen = display.selection.scaled(maxLongestEdge: ScreenSpec.softwareMaxLongestEdge)
+            }
             return RuntimePlan(profile: profile, handset: device.handset, screen: effectiveScreen, guest: guest,
                                preferADB5555: developer.preferADB5555,
                                enhancedGraphics: display.enhancedGraphics, quickBoot: performance.quickBoot)
