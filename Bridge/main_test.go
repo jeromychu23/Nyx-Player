@@ -461,7 +461,20 @@ type mmapIntegrationServer struct {
 	getScreenshotCnt atomic.Int32
 	lastHandle       sync.Mutex
 	seenHandle       string
+	streamStarted    chan struct{}
 	streamCanceled   chan struct{}
+	keyReceived      chan struct{}
+	framesCh         chan uint32
+}
+
+func (s *mmapIntegrationServer) SendKey(context.Context, *pb.KeyboardEvent) (*emptypb.Empty, error) {
+	if s.keyReceived != nil {
+		select {
+		case s.keyReceived <- struct{}{}:
+		default:
+		}
+	}
+	return &emptypb.Empty{}, nil
 }
 
 func (s *mmapIntegrationServer) StreamScreenshot(request *pb.ImageFormat, stream grpc.ServerStreamingServer[pb.Image]) error {
@@ -489,6 +502,32 @@ func (s *mmapIntegrationServer) StreamScreenshot(request *pb.ImageFormat, stream
 		pixels := []byte{10, 20, 30, 255, 40, 50, 60, 255}
 		if err := os.WriteFile(path, pixels, 0o600); err != nil {
 			return status.Errorf(codes.Internal, "write mmap: %v", err)
+		}
+		if s.streamStarted != nil {
+			select {
+			case s.streamStarted <- struct{}{}:
+			default:
+			}
+		}
+		if s.framesCh != nil {
+			for {
+				select {
+				case <-stream.Context().Done():
+					return stream.Context().Err()
+				case seq := <-s.framesCh:
+					if err := stream.Send(&pb.Image{
+						Format: &pb.ImageFormat{
+							Format:    pb.ImageFormat_RGBA8888,
+							Width:     2,
+							Height:    1,
+							Transport: transport,
+						},
+						Seq: seq,
+					}); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		if err := stream.Send(&pb.Image{
 			Format: &pb.ImageFormat{
@@ -561,12 +600,32 @@ func (w *byteWaitWriter) waitLen(t *testing.T, want int) []byte {
 	}
 }
 
+func decodeV2Header(t *testing.T, buf []byte) (seq, width, height, stride, flags uint32) {
+	t.Helper()
+	if len(buf) < frameV2HeadSize {
+		t.Fatalf("short header: %d bytes", len(buf))
+	}
+	if got := binary.LittleEndian.Uint32(buf[0:4]); got != frameV2Magic {
+		t.Fatalf("unexpected v2 magic: %#x", got)
+	}
+	return binary.LittleEndian.Uint32(buf[4:8]),
+		binary.LittleEndian.Uint32(buf[8:12]),
+		binary.LittleEndian.Uint32(buf[12:16]),
+		binary.LittleEndian.Uint32(buf[16:20]),
+		binary.LittleEndian.Uint32(buf[20:24])
+}
+
 func TestMMAPZeroCopyAndThreeStageSleepLifecycle(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &mmapIntegrationServer{streamCanceled: make(chan struct{}, 4)}
+	srv := &mmapIntegrationServer{
+		streamStarted:  make(chan struct{}, 4),
+		streamCanceled: make(chan struct{}, 4),
+		keyReceived:    make(chan struct{}, 4),
+		framesCh:       make(chan uint32, 16),
+	}
 	grpcServer := grpc.NewServer()
 	pb.RegisterEmulatorControllerServer(grpcServer, srv)
 	go func() { _ = grpcServer.Serve(listener) }()
@@ -585,14 +644,16 @@ func TestMMAPZeroCopyAndThreeStageSleepLifecycle(t *testing.T) {
 	}()
 
 	_, _ = io.WriteString(inputWriter, "tok\n")
+	select {
+	case <-srv.streamStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for MMAP StreamScreenshot")
+	}
+	srv.framesCh <- 7
 	raw := output.waitLen(t, frameV2HeadSize)
-	if binary.LittleEndian.Uint32(raw[0:4]) != frameV2Magic ||
-		binary.LittleEndian.Uint32(raw[4:8]) != 7 ||
-		binary.LittleEndian.Uint32(raw[8:12]) != 2 ||
-		binary.LittleEndian.Uint32(raw[12:16]) != 1 ||
-		binary.LittleEndian.Uint32(raw[16:20]) != 8 ||
-		binary.LittleEndian.Uint32(raw[20:24]) != frameFlagMMAP {
-		t.Fatalf("unexpected v2 MMAP header: %v", raw[:frameV2HeadSize])
+	seq, w, h, stride, flags := decodeV2Header(t, raw[:frameV2HeadSize])
+	if seq != 7 || w != 2 || h != 1 || stride != 8 || flags != frameFlagMMAP {
+		t.Fatalf("unexpected v2 MMAP header: seq=%d w=%d h=%d stride=%d flags=%d", seq, w, h, stride, flags)
 	}
 	if len(raw) != frameV2HeadSize {
 		t.Fatalf("MMAP frame should not send inline pixels, got %d bytes", len(raw))
@@ -602,7 +663,44 @@ func TestMMAPZeroCopyAndThreeStageSleepLifecycle(t *testing.T) {
 		t.Fatalf("expected 0600 mmap file, err=%v mode=%v", err, info)
 	}
 
-	// Pause: StreamScreenshot must be cancelled (0 active streams).
+	_, _ = io.WriteString(inputWriter, `{"type":"video","mode":"background"}`+"\n"+`{"type":"key","key":"Enter","action":"press"}`+"\n")
+	select {
+	case <-srv.keyReceived:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for background mode switch")
+	}
+	if srv.activeStreams.Load() != 1 || srv.streamCalls.Load() != 1 || srv.getScreenshotCnt.Load() != 0 {
+		t.Fatalf("expected existing StreamScreenshot to remain open in background: active=%d calls=%d getScreenshot=%d",
+			srv.activeStreams.Load(), srv.streamCalls.Load(), srv.getScreenshotCnt.Load())
+	}
+
+	burstStart := time.Now()
+	for _, nextSeq := range []uint32{7, 8, 9, 10, 11, 11} {
+		srv.framesCh <- nextSeq
+	}
+	raw2 := output.waitLen(t, frameV2HeadSize*2)
+	seq2, _, _, _, flags2 := decodeV2Header(t, raw2[frameV2HeadSize:frameV2HeadSize*2])
+	if seq2 != 8 || flags2 != frameFlagMMAP {
+		t.Fatalf("expected duplicate seq 7 skipped and seq 8 emitted via MMAP: seq=%d flags=%d", seq2, flags2)
+	}
+
+	raw3 := output.waitLen(t, frameV2HeadSize*3)
+	elapsed := time.Since(burstStart)
+	seq3, _, _, _, flags3 := decodeV2Header(t, raw3[frameV2HeadSize*2:frameV2HeadSize*3])
+	if seq3 != 11 || flags3 != frameFlagMMAP {
+		t.Fatalf("expected trailing resting frame seq 11 via MMAP: seq=%d flags=%d", seq3, flags3)
+	}
+	if elapsed < 130*time.Millisecond {
+		t.Fatalf("expected background frame throttling (~200ms at 5 FPS), got %v", elapsed)
+	}
+	if len(raw3) != frameV2HeadSize*3 {
+		t.Fatalf("expected zero inline pixels across MMAP headers, got %d bytes", len(raw3))
+	}
+	if srv.activeStreams.Load() != 1 || srv.streamCalls.Load() != 1 || srv.getScreenshotCnt.Load() != 0 {
+		t.Fatalf("expected single MMAP stream with zero GetScreenshot polling: active=%d calls=%d getScreenshot=%d",
+			srv.activeStreams.Load(), srv.streamCalls.Load(), srv.getScreenshotCnt.Load())
+	}
+
 	_, _ = io.WriteString(inputWriter, `{"type":"video","mode":"paused"}`+"\n")
 	select {
 	case <-srv.streamCanceled:
@@ -613,23 +711,32 @@ func TestMMAPZeroCopyAndThreeStageSleepLifecycle(t *testing.T) {
 		t.Fatalf("expected 0 active streams while paused, got %d", srv.activeStreams.Load())
 	}
 
-	// Background: switches to GetScreenshot polling (inline v2 frame, flags == 0).
 	_, _ = io.WriteString(inputWriter, `{"type":"video","mode":"background"}`+"\n")
-	raw2 := output.waitLen(t, frameV2HeadSize+frameV2HeadSize+8)
-	bgHeader := raw2[frameV2HeadSize : frameV2HeadSize*2]
-	if binary.LittleEndian.Uint32(bgHeader[0:4]) != frameV2Magic ||
-		binary.LittleEndian.Uint32(bgHeader[20:24]) != 0 {
-		t.Fatalf("expected inline v2 header in background mode: %v", bgHeader)
+	select {
+	case <-srv.streamStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("StreamScreenshot did not reconnect on paused -> background")
 	}
-	if srv.getScreenshotCnt.Load() < 1 {
-		t.Fatal("expected GetScreenshot to be called in background mode")
+	if srv.activeStreams.Load() != 1 || srv.streamCalls.Load() != 2 || srv.getScreenshotCnt.Load() != 0 {
+		t.Fatalf("unexpected stream state after paused -> background: active=%d calls=%d getScreenshot=%d",
+			srv.activeStreams.Load(), srv.streamCalls.Load(), srv.getScreenshotCnt.Load())
+	}
+	srv.framesCh <- 12
+	raw4 := output.waitLen(t, frameV2HeadSize*4)
+	seq4, _, _, _, flags4 := decodeV2Header(t, raw4[frameV2HeadSize*3:frameV2HeadSize*4])
+	if seq4 != 12 || flags4 != frameFlagMMAP {
+		t.Fatalf("expected MMAP frame seq 12 on background reconnect: seq=%d flags=%d", seq4, flags4)
 	}
 
-	// Resume active: reconnects StreamScreenshot with MMAP.
-	_, _ = io.WriteString(inputWriter, `{"type":"video","mode":"active"}`+"\n")
-	_ = output.waitLen(t, frameV2HeadSize*2+8+frameV2HeadSize)
-	if srv.streamCalls.Load() < 2 {
-		t.Fatalf("expected StreamScreenshot to reconnect on active, calls=%d", srv.streamCalls.Load())
+	_, _ = io.WriteString(inputWriter, `{"type":"video","mode":"active"}`+"\n"+`{"type":"key","key":"Enter","action":"press"}`+"\n")
+	select {
+	case <-srv.keyReceived:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for active mode switch")
+	}
+	if srv.activeStreams.Load() != 1 || srv.streamCalls.Load() != 2 || srv.getScreenshotCnt.Load() != 0 {
+		t.Fatalf("expected background -> active to keep existing StreamScreenshot: active=%d calls=%d getScreenshot=%d",
+			srv.activeStreams.Load(), srv.streamCalls.Load(), srv.getScreenshotCnt.Load())
 	}
 
 	_, _ = io.WriteString(inputWriter, `{"type":"quit"}`+"\n")
@@ -644,6 +751,86 @@ func TestMMAPZeroCopyAndThreeStageSleepLifecycle(t *testing.T) {
 	}
 	if _, err := os.Stat(mmapPath); !os.IsNotExist(err) {
 		t.Fatalf("expected mmap file to be removed on exit, err=%v", err)
+	}
+}
+
+type chanScreenshotStream struct {
+	grpc.ServerStreamingClient[pb.Image]
+	ctx    context.Context
+	frames <-chan *pb.Image
+}
+
+func (s *chanScreenshotStream) Recv() (*pb.Image, error) {
+	select {
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
+	case img, ok := <-s.frames:
+		if !ok {
+			return nil, io.EOF
+		}
+		return img, nil
+	}
+}
+
+type chanVideoClient struct {
+	frames chan *pb.Image
+}
+
+func (c *chanVideoClient) StreamScreenshot(ctx context.Context, _ *pb.ImageFormat, _ ...grpc.CallOption) (grpc.ServerStreamingClient[pb.Image], error) {
+	return &chanScreenshotStream{ctx: ctx, frames: c.frames}, nil
+}
+
+func TestBackgroundToActiveImmediatelyFlushesPendingFrame(t *testing.T) {
+	policy := newFramePolicy(60)
+	if err := policy.configureMode(modeBackground, 60); err != nil {
+		t.Fatal(err)
+	}
+	client := &chanVideoClient{frames: make(chan *pb.Image)}
+	output := &byteWaitWriter{notify: make(chan struct{}, 16)}
+	cfg := streamConfig{maxWidth: 2, maxHeight: 1, mmapPath: "/tmp/nyx-test.shm", mmapSize: 8, useV2: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- streamVideoLoop(ctx, client, output, cfg, policy)
+	}()
+
+	mkMMAPFrame := func(seq uint32) *pb.Image {
+		return &pb.Image{
+			Format: &pb.ImageFormat{
+				Format:    pb.ImageFormat_RGBA8888,
+				Width:     2,
+				Height:    1,
+				Transport: &pb.ImageTransport{Channel: pb.ImageTransport_MMAP},
+			},
+			Seq: seq,
+		}
+	}
+
+	client.frames <- mkMMAPFrame(1)
+	_ = output.waitLen(t, frameV2HeadSize)
+
+	client.frames <- mkMMAPFrame(2)
+	client.frames <- mkMMAPFrame(3)
+	client.frames <- mkMMAPFrame(3)
+	client.frames <- mkMMAPFrame(3)
+
+	flushStart := time.Now()
+	if err := policy.configureMode(modeActive, 60); err != nil {
+		t.Fatal(err)
+	}
+	raw := output.waitLen(t, frameV2HeadSize*2)
+	if elapsed := time.Since(flushStart); elapsed >= 100*time.Millisecond {
+		t.Fatalf("expected pending frame to flush immediately on background -> active, took %v", elapsed)
+	}
+	seq, _, _, _, flags := decodeV2Header(t, raw[frameV2HeadSize:frameV2HeadSize*2])
+	if seq != 3 || flags != frameFlagMMAP {
+		t.Fatalf("expected pending MMAP frame seq 3, got seq=%d flags=%d", seq, flags)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 
