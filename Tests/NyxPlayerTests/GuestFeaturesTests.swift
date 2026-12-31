@@ -214,10 +214,6 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(RendererClassification.parseGPUMode(from: "hw.cpu.ncore = 4\nhw.gpu.mode = lavapipe\n"), "lavapipe")
         XCTAssertEqual(RendererClassification.parseGPUMode(from: "hw.gpu.mode=host\n"), "host")
         XCTAssertNil(RendererClassification.parseGPUMode(from: "hw.cpu.ncore = 4\n"))
-        #if !canImport(XCTest)
-        testDisableUnusedRadiosRunsBestEffortCommands()
-        testGuestPowerControllerTransitionsIdempotencyAndShutdownRestore()
-        #endif
     }
 
     func testDisableUnusedRadiosRunsBestEffortCommands() {

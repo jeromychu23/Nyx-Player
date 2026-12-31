@@ -136,9 +136,6 @@ final class ConfigurationTests: XCTestCase {
             XCTAssertTrue(ini.contains(sensor), sensor)
         }
         XCTAssertEqual(try String(contentsOf: files.imagePin, encoding: .utf8), "android-37.0")
-        #if !canImport(XCTest)
-        try testConfigurePrunesRadiosAndTogglesCellularModem()
-        #endif
     }
 
     func testConfigurePrunesRadiosAndTogglesCellularModem() throws {

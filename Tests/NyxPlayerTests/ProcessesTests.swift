@@ -298,10 +298,6 @@ final class ProcessesTests: XCTestCase {
                               token: String(repeating: "x", count: 16_384))
         XCTAssertNil(Connection(discovery: value, files: files,
                                 consolePort: 5584, grpcPort: 49153))
-        #if !canImport(XCTest)
-        try testChildBackgroundQoSTogglesDarwinBackgroundPriority()
-        try testVideoLinkBackgroundQoSAndSingleCloseCallback()
-        #endif
     }
 
     func testChildBackgroundQoSTogglesDarwinBackgroundPriority() throws {

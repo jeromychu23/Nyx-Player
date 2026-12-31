@@ -617,7 +617,8 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
             visible: device.occlusionState.contains(.visible),
             throttleInBackground: preferences.performance.throttleInBackground
         )
-        session.setVideoMode(mode)
+        let preventAppNap = app?.primary.preferences.global.preventAppNap ?? preferences.global.preventAppNap
+        session.setVideoMode(mode, preventAppNap: preventAppNap)
         session.setMinimized(device.isMiniaturized, mute: preferences.performance.muteWhenMinimized)
     }
 
