@@ -1,3 +1,7 @@
+#if !NYX_CORE_FALLBACK
+import AppKit
+import Combine
+#endif
 import CoreGraphics
 import Foundation
 import GameController
@@ -509,4 +513,66 @@ final class VideoAndCommandTests: XCTestCase {
         try files.saveKeymap(saved)
         XCTAssertEqual(files.loadKeymap(), saved)
     }
+
+    #if !NYX_CORE_FALLBACK
+    func testEffectiveDrawableSizeCapsStandardModeAndPreservesEnhancedRetina() {
+        let retinaTablet = AndroidDisplay.effectiveDrawableSize(
+            bounds: CGSize(width: 1280, height: 720),
+            backingScale: 2,
+            enhancedGraphics: false
+        )
+        XCTAssertEqual(retinaTablet, CGSize(width: 1600, height: 900))
+
+        let retinaPhone = AndroidDisplay.effectiveDrawableSize(
+            bounds: CGSize(width: 540, height: 960),
+            backingScale: 2,
+            enhancedGraphics: false
+        )
+        XCTAssertEqual(retinaPhone, CGSize(width: 900, height: 1600))
+
+        let letterboxed = AndroidDisplay.effectiveDrawableSize(
+            bounds: CGSize(width: 1000, height: 800),
+            backingScale: 2,
+            enhancedGraphics: false
+        )
+        XCTAssertEqual(letterboxed, CGSize(width: 1600, height: 1280))
+
+        let smallWindow = AndroidDisplay.effectiveDrawableSize(
+            bounds: CGSize(width: 700, height: 400),
+            backingScale: 2,
+            enhancedGraphics: false
+        )
+        XCTAssertEqual(smallWindow, CGSize(width: 1400, height: 800))
+
+        let zeroWindow = AndroidDisplay.effectiveDrawableSize(
+            bounds: .zero,
+            backingScale: 2,
+            enhancedGraphics: false
+        )
+        XCTAssertEqual(zeroWindow, CGSize(width: 1, height: 1))
+
+        let enhanced = AndroidDisplay.effectiveDrawableSize(
+            bounds: CGSize(width: 1280, height: 720),
+            backingScale: 2,
+            enhancedGraphics: true
+        )
+        XCTAssertEqual(enhanced, CGSize(width: 2560, height: 1440))
+    }
+
+    func testHeadlessPlayerControllerForwardsDeviceChangesWithoutManagerWindow() throws {
+        let root = try TestSupport.temporaryDirectory(self)
+        let files = PlayerFiles(root: root.appendingPathComponent("Nyx Player", isDirectory: true))
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let player = PlayerController(files: files, pasteboard: pasteboard)
+        XCTAssertNil(player.managerWindow)
+        var broadcasts = 0
+        let cancellable = player.objectWillChange.sink { _ in broadcasts += 1 }
+        defer { cancellable.cancel() }
+        player.primary.status = "啟動中"
+        XCTAssertEqual(broadcasts, 1)
+        player.hideManagerIfIdle()
+        XCTAssertNil(player.managerWindow)
+    }
+    #endif
 }

@@ -137,6 +137,7 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
         device?.makeKeyAndOrderFront(nil)
         device?.makeFirstResponder(display)
         app?.selectDevice(record.id)
+        app?.hideManagerIfIdle()
     }
 
     func displaySizeDidChange(width: Int, height: Int) {

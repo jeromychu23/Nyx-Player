@@ -41,12 +41,13 @@ private final class MetalFramePresenter {
     private let presentation = DispatchQueue(label: "player.metal", qos: .userInteractive, autoreleaseFrequency: .workItem)
     private let pass = MTLRenderPassDescriptor()
     private var reportedSize = CGSize.zero
-    private var reportFPS = false
+    private var presentedFrameCount: UInt64 = 0
 
-    func setReporting(fps: Bool) {
+    func takePresentedFrames() -> UInt64 {
         lock.withLock {
-            reportFPS = fps
-            reportedSize = .zero
+            let count = presentedFrameCount
+            presentedFrameCount = 0
+            return count
         }
     }
 
@@ -228,13 +229,12 @@ private final class MetalFramePresenter {
         return shouldSchedule
     }
 
-    // Do not wake the AppKit run loop for each frame unless the HUD needs it.
     func present(metadata: @escaping (Int, Int) -> Void) {
         presentation.async { [self] in
             guard let size = drawLatest(drawableSize: layer.drawableSize) else { return }
             let report = lock.withLock {
                 let next = CGSize(width: size.width, height: size.height)
-                guard reportFPS || next != reportedSize else { return false }
+                guard next != reportedSize else { return false }
                 reportedSize = next
                 return true
             }
@@ -242,7 +242,7 @@ private final class MetalFramePresenter {
         }
     }
 
-    private func drawLatest(drawableSize: CGSize) -> (width: Int, height: Int)? {
+    private func drawLatest(drawableSize: CGSize, countFrame: Bool = true) -> (width: Int, height: Int)? {
         lock.lock()
         presentScheduled = false
         let slotIndex = latestSlot
@@ -256,14 +256,16 @@ private final class MetalFramePresenter {
         let source = slots[slotIndex].pendingCopy
         lock.unlock()
 
-        render(texture: texture, source: source, slotIndex: slotIndex, drawableSize: drawableSize)
+        if render(texture: texture, source: source, slotIndex: slotIndex, drawableSize: drawableSize), countFrame {
+            lock.withLock { presentedFrameCount &+= 1 }
+        }
         return (width, height)
     }
 
     func redrawCurrent(drawableSize: CGSize) {
         layer.drawableSize = drawableSize
         presentation.async { [self] in
-            _ = drawLatest(drawableSize: drawableSize)
+            _ = drawLatest(drawableSize: drawableSize, countFrame: false)
         }
     }
 
@@ -283,6 +285,7 @@ private final class MetalFramePresenter {
         latestWidth = 0
         latestHeight = 0
         reportedSize = .zero
+        presentedFrameCount = 0
         presentScheduled = false
         lock.unlock()
         layer.drawableSize = drawableSize
@@ -302,21 +305,21 @@ private final class MetalFramePresenter {
         commandBuffer.commit()
     }
 
-    private func render(texture: MTLTexture, source: MTLBuffer?, slotIndex: Int, drawableSize: CGSize) {
+    private func render(texture: MTLTexture, source: MTLBuffer?, slotIndex: Int, drawableSize: CGSize) -> Bool {
         guard drawableSize.width >= 1, drawableSize.height >= 1 else {
             markSlotCompleted(slotIndex)
-            return
+            return false
         }
         guard let drawable = layer.nextDrawable(),
               let commandBuffer = commandQueue.makeCommandBuffer() else {
             markSlotCompleted(slotIndex)
-            return
+            return false
         }
 
         if let source {
             guard let destination = texture.buffer, let blit = commandBuffer.makeBlitCommandEncoder() else {
                 markSlotCompleted(slotIndex)
-                return
+                return false
             }
             blit.copy(from: source, sourceOffset: 0, to: destination, destinationOffset: 0, size: destination.length)
             blit.endEncoding()
@@ -346,6 +349,7 @@ private final class MetalFramePresenter {
         }
         commandBuffer.present(drawable)
         commandBuffer.commit()
+        return true
     }
 }
 
@@ -362,12 +366,12 @@ final class AndroidDisplay: NSView {
     private var guestScreen = ScreenSpec.defaultTablet
     private var showFPS = false
     private var autoRotate = true
+    private var enhancedGraphics = false
     private var customCursor = false
     private var rendererBadgeText = ""
-    private var frameCount = 0
+    private var directFrameCount: UInt64 = 0
     private var frameWindowStart = CACurrentMediaTime()
-    private var lastFrameTime = CACurrentMediaTime()
-    private var fpsIdleWorkItem: DispatchWorkItem?
+    private var fpsTimer: DispatchSourceTimer?
     private var lastReportedSize = CGSize.zero
     private var pressing = false
     private var previous: (Int, Int)?
@@ -427,12 +431,25 @@ final class AndroidDisplay: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    deinit { fpsIdleWorkItem?.cancel() }
+    deinit { fpsTimer?.cancel() }
+
+    static func effectiveDrawableSize(bounds: CGSize, backingScale: CGFloat, enhancedGraphics: Bool,
+                                      maxStandardEdge: CGFloat = 1600) -> CGSize {
+        let rawWidth = max(1, (bounds.width * backingScale).rounded())
+        let rawHeight = max(1, (bounds.height * backingScale).rounded())
+        let longest = max(rawWidth, rawHeight)
+        guard !enhancedGraphics, longest > maxStandardEdge else {
+            return CGSize(width: rawWidth, height: rawHeight)
+        }
+        let factor = maxStandardEdge / longest
+        return CGSize(width: max(1, (rawWidth * factor).rounded()),
+                      height: max(1, (rawHeight * factor).rounded()))
+    }
 
     private var drawablePixelSize: CGSize {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        return CGSize(width: max(1, (bounds.width * scale).rounded()),
-                      height: max(1, (bounds.height * scale).rounded()))
+        return Self.effectiveDrawableSize(bounds: bounds.size, backingScale: scale,
+                                          enhancedGraphics: enhancedGraphics)
     }
 
     override func layout() {
@@ -497,7 +514,9 @@ final class AndroidDisplay: NSView {
             lastReportedSize = size
             controller?.displaySizeDidChange(width: Int(size.width), height: Int(size.height))
         }
-        updateFPS()
+        if showFPS {
+            startFPSTimerIfNeeded()
+        }
     }
 
     func update(_ image: CGImage?) {
@@ -520,14 +539,12 @@ final class AndroidDisplay: NSView {
             } else {
                 withoutAnimations { fallbackScreen.contents = image }
             }
+            directFrameCount &+= 1
             handleFrameMetadata(width: image.width, height: image.height)
         } else {
-            fpsIdleWorkItem?.cancel()
-            fpsIdleWorkItem = nil
-            frameCount = 0
+            stopFPSTimer()
             frameWindowStart = CACurrentMediaTime()
-            lastFrameTime = frameWindowStart
-            fpsLabel.string = nil
+            withoutAnimations { fpsLabel.string = nil }
             if let metal {
                 metal.clear(drawableSize: drawablePixelSize)
             } else {
@@ -573,52 +590,80 @@ final class AndroidDisplay: NSView {
                    enhancedGraphics: Bool, customCursor: Bool) {
         if self.guestScreen != guestScreen || self.autoRotate != autoRotate { lastReportedSize = .zero }
         self.guestScreen = guestScreen
-        if showFPS != self.showFPS {
-            frameCount = 0
-            frameWindowStart = CACurrentMediaTime()
-            lastFrameTime = frameWindowStart
-            fpsLabel.string = "Host — FPS"
-        }
+        let showFPSChanged = showFPS != self.showFPS
         self.showFPS = showFPS
-        metal?.setReporting(fps: showFPS)
+        let enhancedChanged = self.enhancedGraphics != enhancedGraphics
+        self.enhancedGraphics = enhancedGraphics
         self.autoRotate = autoRotate
         self.customCursor = customCursor
         withoutAnimations {
+            if showFPS {
+                if showFPSChanged || fpsLabel.string == nil {
+                    fpsLabel.string = "Host — FPS"
+                }
+            } else {
+                fpsLabel.string = nil
+            }
             fpsLabel.isHidden = !showFPS
             rendererLabel.isHidden = !showFPS || rendererBadgeText.isEmpty
             fallbackScreen.minificationFilter = enhancedGraphics ? .trilinear : .linear
             fallbackScreen.magnificationFilter = .linear
             fallbackScreen.allowsEdgeAntialiasing = enhancedGraphics
         }
-        scheduleFPSIdleCheck()
+        if showFPS {
+            if controller?.isActive != false {
+                startFPSTimerIfNeeded(resetCounts: showFPSChanged)
+            }
+        } else {
+            stopFPSTimer()
+        }
+        if enhancedChanged {
+            metal?.redrawCurrent(drawableSize: drawablePixelSize)
+        }
         window?.invalidateCursorRects(for: self)
     }
 
-    private func updateFPS(now: CFTimeInterval = CACurrentMediaTime()) {
-        guard showFPS else { return }
-        lastFrameTime = now
-        frameCount += 1
-        scheduleFPSIdleCheck()
-        let elapsed = now - frameWindowStart
-        guard elapsed >= 0.75 else { return }
-        fpsLabel.string = String(format: "Host %.1f FPS", Double(frameCount) / elapsed)
-        frameCount = 0
-        frameWindowStart = now
+    private func startFPSTimerIfNeeded(resetCounts: Bool = false) {
+        guard showFPS, fpsTimer == nil else { return }
+        if resetCounts {
+            _ = metal?.takePresentedFrames()
+            directFrameCount = 0
+        }
+        frameWindowStart = CACurrentMediaTime()
+        if fpsLabel.string == nil {
+            withoutAnimations { fpsLabel.string = "Host — FPS" }
+        }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 1.0, repeating: 1.0, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in
+            self?.tickFPS()
+        }
+        fpsTimer = timer
+        timer.resume()
     }
 
-    private func scheduleFPSIdleCheck() {
-        fpsIdleWorkItem?.cancel()
-        fpsIdleWorkItem = nil
-        guard showFPS else { return }
-        let cleanup = DispatchWorkItem { [weak self] in
-            guard let self, self.showFPS, CACurrentMediaTime() - self.lastFrameTime >= 1 else { return }
-            self.fpsLabel.string = "Host 0.0 FPS"
-            self.frameCount = 0
-            self.frameWindowStart = CACurrentMediaTime()
+    private func stopFPSTimer() {
+        fpsTimer?.cancel()
+        fpsTimer = nil
+        _ = metal?.takePresentedFrames()
+        directFrameCount = 0
+    }
+
+    private func tickFPS() {
+        guard showFPS else {
+            stopFPSTimer()
+            return
         }
-        fpsIdleWorkItem = cleanup
-        let delay = max(0, lastFrameTime + 1 - CACurrentMediaTime())
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: cleanup)
+        let now = CACurrentMediaTime()
+        let elapsed = now - frameWindowStart
+        guard elapsed > 0 else { return }
+        let count = (metal?.takePresentedFrames() ?? 0) &+ directFrameCount
+        directFrameCount = 0
+        frameWindowStart = now
+        let text = count == 0 ? "Host 0.0 FPS" : String(format: "Host %.1f FPS", Double(count) / elapsed)
+        if fpsLabel.string as? String != text {
+            withoutAnimations { fpsLabel.string = text }
+        }
     }
 
     static let nyxCursor: NSCursor = {
