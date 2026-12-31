@@ -51,7 +51,6 @@ struct RendererClassification: Equatable {
     }
 }
 
-/// Runtime-only settings that are safe to pass to the owned emulator session.
 struct GuestFeaturePlan: Equatable {
     let phoneNumber: String?
     let cutout: DeveloperPreferences.Cutout
@@ -86,7 +85,6 @@ struct GuestFeaturePlan: Equatable {
         return digits
     }
 
-    /// Call only after Runtime has verified the exact AVD name and serial.
     func applyAfterBoot(runADB: ([String]) throws -> String,
                         runConsole: (String) throws -> String) throws {
         try GuestCutoutController.apply(cutout, runADB: runADB)
@@ -125,7 +123,6 @@ enum GuestLoginGraphics {
         let apps = try shell(["settings", "get", "global", packages])
         let values = try shell(["settings", "get", "global", drivers])
         if managed {
-            // Relinquish ownership if Android or the user has changed either list.
             guard isOwnedSelection(apps: apps, values: values) else {
                 _ = try shell(["settings", "delete", "global", marker])
                 return
@@ -275,7 +272,6 @@ enum GuestCutoutController {
     }
 }
 
-/// Sends private console values over the owned loopback socket, keeping them out of process arguments.
 struct EmulatorConsoleClient {
     let port: Int
     let tokenFile: URL
@@ -430,7 +426,6 @@ final class GuestAudioSilencer {
         }
     }
 
-    /// Call before a user-initiated volume command so its result is never overwritten later.
     func relinquishAutomaticRestore() { lock.withLock { minimizedRestore = nil } }
 
     func reset() {
@@ -461,8 +456,6 @@ final class GuestAudioSilencer {
     }
 
     private func readMusicState(_ runADB: ([String]) throws -> String) throws -> MusicState {
-        // Keep the device-wide audio dump inside Android. Only the media stream
-        // section is needed for this state transition and its bounded verification.
         let output = try runADB(["shell", "dumpsys audio | sed -n '/^- STREAM_MUSIC:$/,/^- /p'"])
         guard let muted = Self.parseMusicMuted(output) else {
             throw PlayerError("無法讀取 Android 媒體靜音狀態。")

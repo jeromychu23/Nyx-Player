@@ -64,7 +64,6 @@ func (f *fakeClient) GetClipboard(context.Context, *emptypb.Empty, ...grpc.CallO
 	return f.clipboard, nil
 }
 
-// Model a busy guest that reads the clipboard well after Ctrl+V returns.
 type delayedReader struct {
 	fakeClient
 	readAt time.Time

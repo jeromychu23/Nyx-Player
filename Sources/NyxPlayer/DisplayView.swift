@@ -840,7 +840,6 @@ final class AndroidDisplay: NSView {
             return
         }
 
-        // Candidate navigation and selection stay local, even on mapped keys.
         let composing = hasMarkedText()
         if !composing, let mappedCommands = keymapEngine.handleKeyDown(
             event.keyCode, isRepeat: event.isARepeat, guestSize: currentGuestSize

@@ -72,7 +72,6 @@ final class ConfigurationTests: XCTestCase {
         let files = PlayerFiles(root: root.appendingPathComponent("player"))
         try files.prepare()
 
-        // Completely missing SDK directory.
         let missingRoot = root.appendingPathComponent("no-sdk")
         let empty = AndroidSDK.readiness(files: files, roots: [missingRoot])
         XCTAssertFalse(empty.isReady)
@@ -82,7 +81,6 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertNil(empty.systemImage)
         XCTAssertTrue(empty.installCommand.contains("google_apis_playstore;arm64-v8a"))
 
-        // Partial SDK with only adb installed.
         let partialRoot = root.appendingPathComponent("partial-sdk")
         let adbURL = partialRoot.appendingPathComponent("platform-tools/adb")
         try FileManager.default.createDirectory(at: adbURL.deletingLastPathComponent(),
@@ -96,7 +94,6 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertFalse(partial.hasEmulator)
         XCTAssertNil(partial.systemImage)
 
-        // Complete valid SDK reports ready; pinning a missing version reports not ready.
         let validRoot = root.appendingPathComponent("valid-sdk")
         _ = try TestSupport.makeSDK(at: validRoot, image: "android-37.0")
         let ready = AndroidSDK.readiness(files: files, roots: [missingRoot, partialRoot, validRoot])

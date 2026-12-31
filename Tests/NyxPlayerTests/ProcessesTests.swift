@@ -194,7 +194,6 @@ final class ProcessesTests: XCTestCase {
         XCTAssertFalse(args.contains("-wipe-data"))
         XCTAssertFalse(try warm.recordCleanExit(), "A failed save must never reauthorize old RAM")
 
-        // No fresh receipt after a crash or failed restore, even if the SDK left all files behind.
         let retry = try begin()
         XCTAssertEqual(retry.mode, .cold)
         XCTAssertFalse(manager.fileExists(atPath: snapshot.path))
@@ -276,7 +275,6 @@ final class ProcessesTests: XCTestCase {
         XCTAssertFalse(manager.fileExists(atPath: record.path))
         XCTAssertTrue(manager.fileExists(atPath: live.path))
 
-        // A late GPU teardown crash may leave both locks but no discovery record.
         let snapshotLock = files.avd.appendingPathComponent("snapshot.lock.lock")
         let pidBytes = Data("\(child.processIdentifier)\0".utf8)
         try pidBytes.write(to: lock)

@@ -108,7 +108,6 @@ final class SettingsModelTests: XCTestCase {
             atPath: files.settingsURL.path)[.posixPermissions] as? NSNumber)?.intValue)
         XCTAssertEqual(mode & 0o777, 0o600)
 
-        // Legacy v1 documents carrying removed GPU / Root / imageKind keys still load cleanly.
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: files.settingsURL)) as? [String: Any])
         json["imageKind"] = "google_apis_playstore"
         if var dev = json["developer"] as? [String: Any] {

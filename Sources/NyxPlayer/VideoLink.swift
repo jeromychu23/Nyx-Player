@@ -70,7 +70,6 @@ struct DisplayGeometry {
                        y: min(1 - dy, max(dy, (point.y - rect.minY) / rect.height)))
     }
 
-    /// Input points are in top-left-origin view coordinates. Ignore clicks in black margins.
     func map(_ point: CGPoint, clamp: Bool = false) -> (x: Int, y: Int)? {
         let rect = contentRect
         guard !rect.isEmpty else { return nil }
@@ -82,7 +81,7 @@ struct DisplayGeometry {
 }
 
 struct FramePacketHeader: Equatable {
-    static let magic: UInt32 = 0x4E595832 // "NYX2" LE
+    static let magic: UInt32 = 0x4E595832
     static let byteSize = 24
     static let flagMMAP: UInt32 = 1 << 0
 
@@ -241,7 +240,6 @@ final class VideoLink {
         }
         self.mmapFileURL = mmapURL
 
-        // MMAP forwards only headers. Avoid waking multiple Go workers for each frame.
         var bridgeEnv = env
         if mmapURL != nil { bridgeEnv["GOMAXPROCS"] = "1" }
         child = try Child.launch(url, args, env: bridgeEnv, input: input, output: output)
@@ -266,7 +264,6 @@ final class VideoLink {
 
             if let mmapURL {
                 var headerBytes = [UInt8](repeating: 0, count: FramePacketHeader.byteSize)
-                // A terminated bridge closes the pipe; avoid polling Process on every frame.
                 while let self, !self.stateLock.withLock({ self.closed }) {
                     let readOK = headerBytes.withUnsafeMutableBytes { raw -> Bool in
                         guard let base = raw.baseAddress else { return false }
@@ -348,8 +345,6 @@ final class VideoLink {
         Child.setBackgroundQoS(child, enabled: enabled)
     }
 
-    // Invoked off the main queue only for an explicit user copy. Do not read
-    // the clipboard continuously or pass credentials through command arguments.
     func copySelection() throws -> String? {
         guard running, let url = child.executableURL else { return nil }
         let request = Pipe(), response = Pipe()

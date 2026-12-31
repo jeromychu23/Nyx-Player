@@ -36,7 +36,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         instances.first(where: { $0.record.id == selectedID }) ?? primary
     }
 
-    // Forwarding properties for single-device callers, previews, and integration tests.
     var preferences: PlayerSettings { selected.preferences }
     var profile: Profile { selected.profile }
     var screen: ScreenSpec { selected.screen }

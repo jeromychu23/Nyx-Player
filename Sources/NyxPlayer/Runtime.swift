@@ -22,7 +22,6 @@ enum RuntimeEvent {
     case ended(String?)
 }
 
-/// A session owns all three child processes. No command discovers or stops other AVDs.
 final class Runtime {
     let files: PlayerFiles
     let plan: RuntimePlan
@@ -85,8 +84,6 @@ final class Runtime {
                 do {
                     try run(destination)
                 } catch where quickBoot?.mode == .restore && !reachedReady && !stopping {
-                    // The first launch consumed its receipt. Reconfiguring under
-                    // the same lease now discards the failed snapshot exactly once.
                     shutdown()
                     guard !stopping else { throw CancellationError() }
                     emit(.notice("快照無法啟動，改用冷開機。"))
@@ -281,7 +278,6 @@ final class Runtime {
             emit(.progress("開啟 Google Play 商店", 0.96))
             do { try startPlay() }
             catch {
-                // A transient Play launch failure should leave a healthy tablet usable.
                 try checkChildren()
                 playNeedsRetry = true
             }
@@ -363,7 +359,6 @@ final class Runtime {
         }
         try wait(15, failure: "無法接收 Android 畫面，請檢查 Emulator 版本。") {
             guard stream.running else { throw PlayerError("影像元件已結束，請檢查 Emulator 與程式套件版本。") }
-            // Minimized windows intentionally cancel capture, including during cold boot.
             return stream.hasFrame || lock.withLock { videoMode == .paused }
         }
     }

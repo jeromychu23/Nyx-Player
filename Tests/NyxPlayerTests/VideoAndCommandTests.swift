@@ -134,8 +134,6 @@ final class VideoAndCommandTests: XCTestCase {
     }
 
     func testScaledCaptureStillMapsTouchesToFullGuestCoordinates() throws {
-        // The 1600x900 capture is displayed in the same aspect ratio as the 2560x1440 guest.
-        // Input must target guest coordinates, independent of capture resolution.
         let geometry = DisplayGeometry(surface: CGSize(width: 1600, height: 900),
                                        guest: CGSize(width: 2560, height: 1440))
         let center = try XCTUnwrap(geometry.map(CGPoint(x: 800, y: 450)))
@@ -449,7 +447,6 @@ final class VideoAndCommandTests: XCTestCase {
         XCTAssertEqual(update(upAndSkill).map(\.id).sorted(), [1, 1, 2])
         XCTAssertTrue(update(upAndSkill).isEmpty)
         XCTAssertEqual(engine.handleKeyDown(3, isRepeat: false, guestSize: size), [])
-        // A disconnect lifts the stick, keeping the keyboard-owned skill pressed.
         XCTAssertEqual(update(GamepadState()).map(\.id), [1])
         XCTAssertEqual(engine.handleKeyUp(3, guestSize: size)?.first?.down, false)
         _ = update(upAndSkill)
@@ -472,40 +469,33 @@ final class VideoAndCommandTests: XCTestCase {
         config.enabled = false
         let engine = KeymapTouchEngine(config: config)
         let guest = CGSize(width: 2560, height: 1440)
-        // Disabled keymap must return nil so physical keyboard events pass through directly.
         XCTAssertNil(engine.handleKeyDown(13, isRepeat: false, guestSize: guest))
 
         engine.config.enabled = true
-        // Pressing W starts joystick at center then moves upward (touch ID 1).
         let wDown = try XCTUnwrap(engine.handleKeyDown(13, isRepeat: false, guestSize: guest))
         XCTAssertEqual(wDown.count, 2)
         XCTAssertEqual(wDown[0].id, 1)
         XCTAssertTrue(wDown[0].down)
         XCTAssertTrue(wDown[1].y < wDown[0].y)
 
-        // Pressing D simultaneously moves diagonally right+up without lifting.
         let dDown = try XCTUnwrap(engine.handleKeyDown(2, isRepeat: false, guestSize: guest))
         XCTAssertEqual(dDown.count, 1)
         XCTAssertEqual(dDown[0].id, 1)
         XCTAssertTrue(dDown[0].x > wDown[0].x)
         XCTAssertTrue(dDown[0].y < wDown[0].y)
 
-        // Pressing Space while holding WASD uses independent touch slot (>= 2).
         let spaceDown = try XCTUnwrap(engine.handleKeyDown(49, isRepeat: false, guestSize: guest))
         XCTAssertEqual(spaceDown.count, 1)
         XCTAssertEqual(spaceDown[0].id, 2)
         XCTAssertTrue(spaceDown[0].down)
 
-        // Key repeat must not emit duplicate touch downs.
         XCTAssertEqual(engine.handleKeyDown(49, isRepeat: true, guestSize: guest), [])
 
-        // Release all lifts both joystick (ID 1) and button (ID 2) cleanly.
         let lifted = engine.releaseAll()
         XCTAssertEqual(lifted.map(\.id), [1, 2])
         XCTAssertTrue(lifted.allSatisfy { !$0.down })
         XCTAssertTrue(engine.releaseAll().isEmpty)
 
-        // Persistence round-trip with 0600 permissions.
         let root = try TestSupport.temporaryDirectory(self)
         let files = PlayerFiles(root: root)
         var saved = KeymapConfig.defaultConfig

@@ -33,13 +33,6 @@ const (
 	maxCommandSize = 1 << 20
 	maxTokenSize   = 16 << 10
 
-	// V2 binary framing used when --mmap is configured:
-	// [0..4]   magic  "NYX2" (0x4E595832 LE)
-	// [4..8]   seq    uint32 LE
-	// [8..12]  width  uint32 LE
-	// [12..16] height uint32 LE
-	// [16..20] stride uint32 LE (width * 4)
-	// [20..24] flags  uint32 LE (bit 0 = MMAP, bits 1–2 = skin rotation in quarter turns)
 	frameV2Magic    uint32 = 0x4E595832
 	frameFlagMMAP   uint32 = 1 << 0
 	frameV2HeadSize        = 24
@@ -168,7 +161,6 @@ func (p *framePolicy) canEmit(now time.Time) bool {
 	if p.lastFrame.IsZero() {
 		return true
 	}
-	// lastFrame tracks the VSync schedule, not the arrival time of a late packet.
 	interval := time.Second / time.Duration(fps)
 	return now.Sub(p.lastFrame) >= interval-interval/3
 }
@@ -199,7 +191,6 @@ func (p *framePolicy) markFrame(now time.Time) {
 	if p.mode == modeActive && !p.lastFrame.IsZero() {
 		interval := time.Second / time.Duration(p.foregroundFPS)
 		next := p.lastFrame.Add(interval)
-		// Rebase after a stall instead of banking a burst of catch-up frames.
 		if now.Sub(next) < interval {
 			p.lastFrame = next
 			return
@@ -684,8 +675,6 @@ func validateDimensions(width, height uint) error {
 	return nil
 }
 
-// Never replace the Mac pasteboard with stale Android text if Ctrl+C had no effect.
-// A separate, short-lived command keeps clipboard data out of video and diagnostics.
 func copyToHost(parent context.Context, client rpcClient, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(parent, time.Second)
 	defer cancel()

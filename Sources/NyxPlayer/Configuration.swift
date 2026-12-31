@@ -50,7 +50,6 @@ struct PlayerFiles {
 
     static var local: Self {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        // A separately signed integration build must never attach to the regular profile.
         if Bundle.main.bundleIdentifier == "local.nyx.player.qa" {
             return Self(root: Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("QA Device"))
         }
@@ -145,7 +144,6 @@ struct PlayerFiles {
         return true
     }
 
-    /// Called only while this app holds the exclusive lock for its own VM.
     func configure(_ profile: Profile, sdk: AndroidSDK, screen: ScreenSpec = .defaultTablet,
                    fastGPU: Bool = true, refreshRate: Int? = nil, handset: Handset = .standard,
                    enableCellular: Bool = false) throws {

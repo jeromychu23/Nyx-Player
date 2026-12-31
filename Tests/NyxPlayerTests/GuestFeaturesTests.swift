@@ -54,7 +54,6 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(values["angle_gl_driver_selection_values"], GuestLoginGraphics.targetValues)
         XCTAssertEqual(forceStopped, ["com.google.android.gms"])
 
-        // Legacy 4-package and 2-package managed selections migrate cleanly to GMS-only ANGLE.
         for (legacyPkgs, legacyVals) in [
             ("com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview", "angle,angle,angle,angle"),
             ("com.google.android.gms,com.android.vending", "angle,angle"),
@@ -179,7 +178,6 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertFalse(fake.muted)
         XCTAssertEqual(fake.volume, 4)
 
-        // Manual drag to 0 followed by toggleMute unmutes to default audible volume.
         let fresh = GuestAudioSilencer(enabled: true)
         let zeroed = AudioADB(true, volume: 0, swallowMuteKey: true)
         try fresh.toggleMute(runADB: zeroed.run)
