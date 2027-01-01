@@ -1,4 +1,30 @@
-# Nyx Player 1.2.0 驗證紀錄
+# Nyx Player 驗證紀錄
+
+<a id="molten-apps"></a>
+
+## 《SD 鋼彈 G 世代 永恆》國際版與 Chrome
+
+### 在 Nyx 1.2.3 觀察到的現象
+
+測試環境為 Apple M5、Android Emulator 37.3.10、Android 17 Google Play arm64-v8a、遊戲國際版 2.9.0。以下是同一台機器的分階段實測。需要冷開機時，請先在「效能」取消勾選「快速啟動」，再將 Android 完整關機後啟動。
+
+| 情況 | 操作與觀察 |
+| --- | --- |
+| 商店搜尋不到遊戲或顯示不相容 | 預設 Metal + MoltenVK 在這台機器回報 ES 3.0，遊戲要求 3.1。到「效能 → 渲染後端」選 ANGLE + KosmicKrisp，儲存後冷開機。在 Android 的應用程式設定只清除 Google Play 商店的快取，重新開啟商店。實測能從商店完整下載，安裝來源為 `com.android.vending`。 |
+| 網頁顯示「安裝」 | 可用 **⌘F** 的網址功能，貼上[國際版商品網址](https://play.google.com/store/apps/details?id=com.bandainamcoent.gget_WW)。Nyx 將套件識別碼交給 Android 的 Play 商店。先前用相同的商店連結實測，已安裝時顯示「開始玩」。能開啟頁面仍須符合商店的地區、帳號和裝置條件。 |
+| 海面與機體出現大片綠色方塊 | 在 KosmicKrisp 的「強敵來襲 VS 蒙特羅 EXPERT」自動戰鬥中，Android 內部截圖已可見異常。等戰鬥結算後改用 ANGLE + MoltenVK，重啟並再打同一關。從進場至回到選單取樣 169 張，未再偵測到大片綠塊。只有一場對照，不能排除短暫閃爍或重啟本身的影響。 |
+| Chrome 159 閃退、商店左右顛倒 | ANGLE + MoltenVK 下，套件管理器回報 `reqGlEsVersion=0x30001`，SurfaceFlinger 的 GLES 行卻顯示 ES 2.0。Chrome 建立 ES 3.0 context 時出現 `EGL_BAD_ATTRIBUTE`，GPU 程序反覆退出。用下述臨時屬性在本機測試，Chrome 能冷啟動並載入網頁，商店用 Skia Vulkan 繪製後方向正常。 |
+
+首次切到 ANGLE + MoltenVK 冷開機時曾有一次模擬器崩潰，重試後成功。完整下載是在 KosmicKrisp 上驗證，切到 MoltenVK 後確認的是已安裝遊戲能啟動、商店能開啟及海戰重測結果。
+
+### Chrome 與 Play 商店啟動相容選項
+
+到「效能」開啟 GPU 快速運算，選 **ANGLE + MoltenVK**，勾選「Chrome 與 Play 商店啟動相容（實驗）」，儲存後冷開機。預設關閉。取消勾選並重新開機即可停用。
+
+- Nyx 在已確認身分的裝置內篩選 Chrome 和 Play 商店的程序啟動事件。偵測到符合條件的冷啟動時，將 `debug.hwui.renderer` 從 `skiagl` 暫改成 `skiavk`。只有 Chrome 額外使用 ANGLE 的 `exposeES32ForTesting` 測試旗標，不能據此推斷硬體完整支援 ES 3.2。
+- 這些屬性作用於整台 Android。約 0.6 秒後還原仍由本次操作設定的值。若同時啟動其他 App，可能一併受影響。既有自訂 ANGLE 啟用項目、已預熱的程序或延遲抵達的事件，可能使相容措施無法生效。功能不會清除快取、強制停止 App 或自動下載遊戲。
+- 檢查方式為在**空白臨時裝置**冷啟動 Chrome 和 Play 商店，確認兩者的 `dumpsys gfxinfo` 顯示 Skia Vulkan，並比對啟動前後的 `debug.hwui.renderer` 和 `debug.angle.feature_overrides_enabled`。另在臨時設定生效時中止監聽，確認兩項屬性還原且監聽程序退出。
+- 在臨時裝置執行 Nyx 的客體腳本，驗證了內建 Chrome 145 首次啟動畫面及 Play 商店未登入頁。該裝置沒有登入帳號、下載遊戲或重跑戰鬥。上表 Chrome 159 和遊戲結果來自先前的本機排查。
 
 ## Phase 5（2026-12-29）
 
