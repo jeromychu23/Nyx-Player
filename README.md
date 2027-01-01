@@ -7,9 +7,9 @@ Apple Silicon Mac 上的輕量級 Android 多裝置管理器，以原生 SwiftUI
 ## 重點特色
 
 - **原生硬體加速與低耗電**：Metal + MoltenVK 渲染、MMAP 零拷貝畫面傳輸；背景自動降幀至 5 FPS，最小化暫停串流（0 FPS）。
-- **多裝置隔離管理**：可同時建立、複製與啟動多台獨立 64 GiB Google Play 裝置，各自隔離 AVD、連線埠與設定。
+- **多裝置與平板／手機切換**：可同時建立、複製與啟動多台獨立 64 GiB Google Play 裝置，在「裝置設定」切換平板與手機模式並保留原資料；切換規格時自動重設殘留的 Android 螢幕與 DPI 覆寫。
 - **遊戲操控與中文輸入**：支援鍵盤與 `GCExtendedGamepad` 手把映射、觸控板捏合／Option 拖曳縮放、Mac 中文輸入法組字貼上與 ⌘C 同步。
-- **快速啟動與空間管理**：支援選用 Quick Boot 快照恢復、離線 QCOW2 磁碟壓縮整理，以及啟動自動／選單手動檢查 GitHub 新版本更新。
+- **快速啟動、空間管理與 App 內更新**：支援 Quick Boot 快照恢復、離線 QCOW2 磁碟壓縮整理，以及 Sparkle 2 EdDSA 簽署的 App 內下載、安裝與重新啟動。
 
 ## 安裝方式
 
@@ -48,7 +48,7 @@ sdkmanager --sdk_root="$ANDROID_HOME" \
 
 ### 3. 從原始碼建置 CLI
 
-需要 Swift 5.10+、Go 1.24+、Android Studio JBR 與已安裝的 Android SDK Build Tools / Platform：
+需要 Swift 5.10+、Go 1.24+、JDK 17+（預設使用 Android Studio JBR，或透過 `JAVA_HOME` 指定本機 JDK）與已安裝的 Android SDK Build Tools / Platform：
 
 ```sh
 git clone https://github.com/jeromychu23/Nyx-Player.git
@@ -77,9 +77,17 @@ go -C Bridge test -race -count=1 ./...
 
 ## 簡易 Demo
 
-1. 開啟 **Nyx Player.app**，點選右側 **▶** 或雙擊裝置啟動（首次啟動會自動建立 `Nyx_Tablet` 與 Nyx 桌面）。
+1. 開啟 **Nyx Player.app**，點選右側 **▶** 或雙擊裝置啟動（首次啟動會自動建立 `Nyx_Tablet` 與 Nyx 桌面，桌面固定顯示 Google Play、Chrome 與 Android 設定）。
 2. 按 **⌘P** 開啟 Google Play。按 **⌘F** 可搜尋名稱，或貼上 Google Play 商品網址，直接在這台 Android 的商店開啟指定版本。
 3. 按 **⌘N** 或右上角 **＋** 新增多台獨立裝置；按 **⌘,** 在裝置設定切換平板／手機模式，或調整解析度、幀率、快速啟動與整理磁碟。
+
+### 平板與手機模式、Android 設定
+
+在「裝置設定 → 裝置」可切換 **平板**（預設橫向 2560 × 1440，一般模式對齊 1600 × 900、225 DPI）與 **手機**（預設直向 1440 × 2560，一般模式對齊 900 × 1600、300 DPI），與「顯示」的螢幕尺寸預設同步。變更後儲存並重新開機即可套用，原裝置的 App 與資料會保留，重開視窗也會自動調整為新的比例。
+
+每次變更平板／手機模式、解析度或開關「高畫質適配」（以及既有裝置升級後首次開機）時，Nyx 會自動清除 Android 內殘留的 `wm size` 與 `wm density` 覆寫，避免舊 DPI 覆寫把平板壓成擁擠的手機版面；若螢幕規格未變更，在 Android 系統內手動調整的顯示大小仍會保留。
+
+Android 系統設定（Settings）已固定於模擬器桌面，與 Google Play、Chrome 並列，可直接點選開啟。
 
 ### 選擇 Android 版本
 
