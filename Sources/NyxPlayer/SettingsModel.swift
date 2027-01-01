@@ -86,8 +86,10 @@ struct ScreenSpec: Codable, Equatable, Hashable {
     static let softwareMaxLongestEdge = 1280
     static let tablets = [ScreenSpec(3840, 2160, 540), .defaultTablet,
                           ScreenSpec(1920, 1080, 280), ScreenSpec(1600, 900, 240)]
+    static let android15Phone = ScreenSpec(900, 1600, 400)
     static let phones = [ScreenSpec(2160, 3840, 720), ScreenSpec(1440, 2560, 480),
-                         ScreenSpec(1080, 1920, 360), ScreenSpec(900, 1600, 300)]
+                         ScreenSpec(1080, 1920, 360), ScreenSpec(900, 1600, 300),
+                         android15Phone]
     var dimensions: String { "\(width) × \(height)" }
     var valid: Bool { (320...4096).contains(width) && (320...4096).contains(height) && (120...960).contains(dpi) }
 

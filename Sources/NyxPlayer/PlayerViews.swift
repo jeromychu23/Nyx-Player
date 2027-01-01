@@ -468,6 +468,7 @@ private struct CreateDeviceSheet: View {
     @State private var cores = 4
     @State private var memoryGB = 6
     @State private var isPhone = false
+    @State private var image = DeviceImageChoice.automatic
     @State private var errorMessage: String?
 
     var body: some View {
@@ -490,7 +491,17 @@ private struct CreateDeviceSheet: View {
             HStack(spacing: 12) {
                 Text("螢幕比例：").font(.system(size: 12, weight: .medium))
                 RadioChoice("平板 2560×1440", false, selection: $isPhone)
-                RadioChoice("手機 1440×2560", true, selection: $isPhone)
+                RadioChoice(image == .android15 ? "手機 900×1600" : "手機 1440×2560", true, selection: $isPhone)
+            }
+            HStack {
+                Text("系統版本")
+                SettingPicker("系統版本", $image, DeviceImageChoice.allCases) { $0.rawValue }
+                    .frame(width: 210)
+            }
+            if image == .android17 {
+                SettingNote("API 37.0 · ANGLE + KosmicKrisp（ES 3.1）· 冷開機")
+            } else if image == .android15 {
+                SettingNote("API 35 · ANGLE + MoltenVK · 冷開機")
             }
             SettingNote("建立獨立的 64 GiB Google Play ARM64 裝置，可與現有裝置同時啟動。")
             if let errorMessage {
@@ -511,9 +522,11 @@ private struct CreateDeviceSheet: View {
         var profile = Profile.defaultProfile
         profile.cores = cores
         profile.memoryGB = memoryGB
-        let screen = isPhone ? ScreenSpec.phones[1] : ScreenSpec.defaultTablet
+        let phone = image == .android15 ? ScreenSpec.android15Phone : ScreenSpec.phones[1]
+        let screen = isPhone ? phone : ScreenSpec.defaultTablet
         do {
-            _ = try player.createDevice(name: name, profile: profile, screen: screen)
+            _ = try player.createDevice(name: name, profile: profile, screen: screen,
+                                        image: image)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

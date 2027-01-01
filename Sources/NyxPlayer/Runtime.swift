@@ -40,6 +40,7 @@ final class Runtime {
     private var shuttingDown = false
     private var actions = [Destination]()
     private var needsStorageReading = false
+    private var needsOrientation = true
     private var videoMode: VideoPowerMode = .active
     private var preventAppNap = false
     private var muteRequested = false
@@ -291,6 +292,25 @@ final class Runtime {
         if playNeedsRetry { emit(.notice("商店未能開啟。請按右上角 Google Play 重試。")) }
         else if let warning = warnings.first { emit(.notice(warning)) }
 
+        // Wake only on activity/configuration changes, without polling Android each frame.
+        let events = Pipe()
+        let observer = try? Child.launch(sdk.adb, ports.adbTarget + [
+            "shell", "logcat", "-b", "events", "-T", "1", "-s",
+            "configuration_changed:I", "wm_on_resume_called:I"
+        ], env: environment, output: events)
+        events.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            guard !handle.availableData.isEmpty, let self else {
+                handle.readabilityHandler = nil
+                return
+            }
+            self.lock.withLock { self.needsOrientation = true }
+            self.wake.signal()
+        }
+        defer {
+            events.fileHandleForReading.readabilityHandler = nil
+            Child.stop(observer)
+        }
+        var lastAcceleration: String?
         var restarts = 0
         var appliedMute = false
         var appliedMode: VideoPowerMode = .active
@@ -317,6 +337,17 @@ final class Runtime {
                 catch { emit(.notice(error.localizedDescription)) }
             }
             if readSpace { emit(.storage(readStorage())) }
+            let syncOrientation = lock.withLock {
+                defer { needsOrientation = false }
+                return needsOrientation
+            }
+            if syncOrientation,
+               let state = try? shell(["dumpsys window displays | grep -E 'mCurrentAppOrientation=|mCurrentRotation='"], timeout: 2),
+               let acceleration = DisplayGeometry.panelAcceleration(state), acceleration != lastAcceleration,
+               let response = try? adb(["emu", "sensor", "set", "acceleration", acceleration], timeout: 2),
+               response.contains("OK") {
+                lastAcceleration = acceleration
+            }
             if let command {
                 if command == .mute {
                     do { try silencer.toggleMute(runADB: { try self.adb($0) }) }

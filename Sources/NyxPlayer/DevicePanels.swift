@@ -135,7 +135,9 @@ struct PerformancePanel: View {
                         SettingPicker("渲染後端", $draft.performance.gpuBackend,
                                       PerformancePreferences.GPUBackend.allCases) { $0.rawValue }
                             .frame(width: 248)
-                        SettingNote("預設「Metal + MoltenVK」。個別遊戲或登入頁若異常，可改試其他後端。")
+                        SettingNote(draft.performance.gpuBackend == .metalKosmicAngle
+                            ? "若戰鬥畫面出現綠色色塊，可改試 ANGLE + MoltenVK 並冷開機。"
+                            : "若 Play 商店顯示遊戲不相容，可試 ANGLE + KosmicKrisp（ES 3.1）並冷開機。")
                     }
                 }
             }

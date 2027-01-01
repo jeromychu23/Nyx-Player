@@ -107,10 +107,12 @@ public final class HomeActivity extends Activity {
     private void updateColumnCount(int scrollWidth) {
         int usableWidth = scrollWidth - dp(GRID_LEFT_DP + GRID_RIGHT_DP);
         int columns = Math.max(1, usableWidth / dp(TILE_WIDTH_DP));
-        if (appGrid.getColumnCount() != columns) {
-            appGrid.setColumnCount(columns);
-            appGrid.requestLayout();
-        }
+        int previous = appGrid.getColumnCount();
+        if (previous == columns) return;
+        // GridLayout validates old child spans before shrinking the column count.
+        if (previous > columns) appGrid.removeAllViews();
+        appGrid.setColumnCount(columns);
+        if (previous > columns) refreshApps();
     }
 
     private void refreshApps() {

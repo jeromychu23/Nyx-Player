@@ -349,6 +349,20 @@ struct PlayLaunchMonitor {
 enum Destination: Equatable {
     case play, home, accounts, search(String), recent, mute, louder, quieter, back, keyboard
 
+    // Only forward the package ID. Never hand a pasted URL or referrer to the guest shell.
+    private static func playURI(_ query: String) -> String {
+        if query.utf8.count <= 4096, let url = URLComponents(string: query),
+           url.scheme?.lowercased() == "https", url.host?.lowercased() == "play.google.com",
+           url.user == nil, url.password == nil, url.port == nil, url.path == "/store/apps/details",
+           let ids = url.queryItems?.filter({ $0.name == "id" }), ids.count == 1,
+           let id = ids.first?.value, id.utf8.count <= 255,
+           id.wholeMatch(of: #/[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+/#) != nil {
+            return "market://details?id=\(id)"
+        }
+        let encoded = String(query.prefix(180)).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return "market://search?q=\(encoded)"
+    }
+
     var command: [String] {
         switch self {
         case .play:
@@ -364,9 +378,8 @@ enum Destination: Equatable {
         case .keyboard:
             return ["if [ \"$(settings get secure show_ime_with_hard_keyboard)\" = 1 ]; then v=0; else v=1; fi; settings put secure show_ime_with_hard_keyboard $v; echo $v"]
         case let .search(query):
-            let encoded = String(query.prefix(180)).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
             return ["am", "start", "-a", "android.intent.action.VIEW", "-d",
-                    "'market://search?q=\(encoded)'", "-p", "com.android.vending"]
+                    "'\(Self.playURI(query))'", "-p", "com.android.vending"]
         }
     }
 }

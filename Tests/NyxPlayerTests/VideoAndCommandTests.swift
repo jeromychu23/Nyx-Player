@@ -53,6 +53,28 @@ final class VideoAndCommandTests: XCTestCase {
         XCTAssertEqual(command.suffix(2), ["-p", "com.android.vending"])
     }
 
+    func testPlayProductLinksForwardOnlyTheApplicationID() {
+        let url = "https://play.google.com/store/apps/details"
+        let id = "com.bandainamcoent.gget_WW"
+        let expected = ["am", "start", "-a", "android.intent.action.VIEW", "-d",
+                        "'market://details?id=\(id)'", "-p", "com.android.vending"]
+        XCTAssertEqual(Destination.search("\(url)?id=\(id)").command, expected)
+        XCTAssertEqual(Destination.search("\(url)?hl=zh_TW&id=\(id)&referrer=abc#more").command, expected)
+        for link in ["https://play.google.com.example.org/store/apps/details?id=a.b",
+                     "https://user@play.google.com/store/apps/details?id=a.b",
+                     "\(url)?id=a.b&id=c.d", "\(url)?id=a..b", "\(url)?id=a.b%27%3B",
+                     "\(url)?id=a.b%0A", "\(url)?id", "\(url)/extra?id=a.b"] {
+            XCTAssertTrue(Destination.search(link).command[5].hasPrefix("'market://search?q="))
+        }
+    }
+
+    func testGundamEternalUsesNativeSearch() {
+        for title in ["sd鋼彈g世代永恆", "SD鋼彈 G世代 永恆", "SD鋼彈 G世代 永恆 攻略"] {
+            let uri = Destination.search(title).command[5]
+            XCTAssertEqual(uri.removingPercentEncoding, "'market://search?q=\(title)'")
+        }
+    }
+
     func testSearchCommandBoundsLongInput() throws {
         let command = Destination.search(String(repeating: "a", count: 500)).command
         let uri = try XCTUnwrap(command.dropFirst(5).first)
@@ -88,6 +110,10 @@ final class VideoAndCommandTests: XCTestCase {
     }
 
     func testGuestOrientationPreservesTabletAndPhoneBaseDirections() {
+        let landscape = "mCurrentAppOrientation=SCREEN_ORIENTATION_LANDSCAPE\n  mCurrentRotation=ROTATION_90\n"
+        XCTAssertEqual(DisplayGeometry.panelAcceleration(landscape), "9.77:0:0.81")
+        XCTAssertEqual(DisplayGeometry.panelAcceleration(landscape.replacingOccurrences(of: "LANDSCAPE", with: "UNSPECIFIED")), "0:9.77:0.81")
+        XCTAssertNil(DisplayGeometry.panelAcceleration(""))
         let tablet = ScreenSpec(2560, 1440, 360)
         XCTAssertEqual(DisplayGeometry.orientedGuestSize(screen: tablet, frameVertical: false).width, 2560)
         XCTAssertEqual(DisplayGeometry.orientedGuestSize(screen: tablet, frameVertical: true).width, 1440)

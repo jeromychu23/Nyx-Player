@@ -19,6 +19,21 @@ enum WindowPowerPolicy {
 }
 
 struct DisplayGeometry {
+    // Android can rotate an activity without rotating the emulator's physical panel.
+    static func panelAcceleration(_ state: String) -> String? {
+        guard let orientation = state.split(separator: "\n").first(where: { $0.contains("mCurrentAppOrientation=") }),
+              let rotation = state.split(separator: "\n").first(where: { $0.contains("mCurrentRotation=") }) else { return nil }
+        // Release the simulated tilt when returning to a sensor-driven launcher.
+        if orientation.contains("SCREEN_ORIENTATION_UNSPECIFIED") { return "0:9.77:0.81" }
+        switch rotation.split(separator: "=").last {
+        case "ROTATION_0": return "0:9.77:0.81"
+        case "ROTATION_90": return "9.77:0:0.81"
+        case "ROTATION_180": return "0:-9.77:0.81"
+        case "ROTATION_270": return "-9.77:0:0.81"
+        default: return nil
+        }
+    }
+
     let surface: CGSize
     let guest: CGSize
 

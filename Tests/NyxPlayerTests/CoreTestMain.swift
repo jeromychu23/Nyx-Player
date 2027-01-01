@@ -39,6 +39,8 @@ enum CoreTestMain {
         run("bounded Play retry", video, video.testPlayLaunchWaitsForStableForegroundAndRetriesOnlyOnceFromHome)
         run("sign-in focus preserved", video, video.testPlayLaunchDoesNotRetryOverSignInOrUnknownWindows)
         run("safe search encoding", video, video.testSearchCommandIsOneSafelyEncodedShellArgument)
+        run("Gundam Eternal native search", video, video.testGundamEternalUsesNativeSearch)
+        run("Google Play product URLs", video, video.testPlayProductLinksForwardOnlyTheApplicationID)
         run("bounded search", video, video.testSearchCommandBoundsLongInput)
         run("frame dimensions", video, video.testFrameDimensionsValidateHeaderAndBounds)
         run("capture budget", video, video.testVideoCaptureUsesBoundedDefaultAndFullEnhancedResolution)
