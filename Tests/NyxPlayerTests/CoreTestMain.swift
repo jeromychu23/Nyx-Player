@@ -39,6 +39,7 @@ enum CoreTestMain {
         run("bounded Play retry", video, video.testPlayLaunchWaitsForStableForegroundAndRetriesOnlyOnceFromHome)
         run("sign-in focus preserved", video, video.testPlayLaunchDoesNotRetryOverSignInOrUnknownWindows)
         run("safe search encoding", video, video.testSearchCommandIsOneSafelyEncodedShellArgument)
+        run("Gundam Eternal native search", video, video.testGundamEternalUsesNativeSearch)
         run("Play product links", video, video.testPlayProductLinksForwardOnlyTheApplicationID)
         run("bounded search", video, video.testSearchCommandBoundsLongInput)
         run("frame dimensions", video, video.testFrameDimensionsValidateHeaderAndBounds)

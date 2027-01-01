@@ -1,6 +1,20 @@
 import Darwin
 import Foundation
 
+enum DeviceImageChoice: String, CaseIterable {
+    case automatic = "自動（最新已安裝）"
+    case android15 = "Android 15"
+    case android17 = "Android 17"
+
+    var imageID: String? {
+        switch self {
+        case .automatic: return nil
+        case .android15: return "android-35"
+        case .android17: return "android-37.0"
+        }
+    }
+}
+
 struct DeviceRecord: Codable, Equatable, Identifiable {
     let id: String
     var index: Int
@@ -180,7 +194,8 @@ final class DeviceRegistry {
 
     @discardableResult
     func createDevice(name: String, profile: Profile = .defaultProfile,
-                      screen: ScreenSpec = .defaultTablet, directory: URL? = nil) throws -> DeviceRecord {
+                      screen: ScreenSpec = .defaultTablet, directory: URL? = nil,
+                      image: DeviceImageChoice = .automatic) throws -> DeviceRecord {
         let cleanName = try validateName(name)
         guard profile.supported, screen.valid else { throw PlayerError("裝置規格無效。") }
         return try withRegistryLock {
@@ -200,6 +215,11 @@ final class DeviceRegistry {
             let newFiles = PlayerFiles(root: targetDir, avdName: avdName)
             do {
                 var settings = PlayerSettings(profile: profile)
+                if let imageID = image.imageID {
+                    try Data(imageID.utf8).write(to: newFiles.imagePin, options: .atomic)
+                    settings.performance.gpuBackend = image == .android17 ? .metalKosmicAngle : .metalMoltenAngle
+                    settings.performance.quickBoot = false
+                }
                 settings.device.name = cleanName
                 if ScreenSpec.tablets.contains(screen) {
                     settings.display.kind = .tablet

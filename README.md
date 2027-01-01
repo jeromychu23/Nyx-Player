@@ -65,6 +65,12 @@ go -C Bridge test -race -count=1 ./...
 2. 按 **⌘P** 開啟 Google Play。按 **⌘F** 可搜尋名稱，或貼上 Google Play 商品網址，直接在這台 Android 的商店開啟指定版本。
 3. 按 **⌘N** 或右上角 **＋** 新增多台獨立裝置；按 **⌘,** 調整解析度、幀率、快速啟動或整理磁碟。
 
+### 選擇 Android 版本
+
+新增手機或平板時，在「系統版本」選擇已安裝的 Google Play ARM64 映像。自動模式沿用原本的映像選擇方式。指定 Android 15（API 35）會使用 ANGLE + MoltenVK，指定 Android 17（API 37.0）會使用 ANGLE + KosmicKrisp。兩種指定版本都預設關閉快速啟動。切換版本請建立另一台裝置，原機資料會保留。
+
+既有 Android 17 裝置若在 Play 商店看不到《SD 鋼彈 G 世代 永恆》，可在「效能」選擇 ANGLE + KosmicKrisp，取消快速啟動後關機重開。若戰鬥出現綠色貼圖，可試 ANGLE + MoltenVK。按 ⌘F 可搜尋名稱或貼上 Google Play 商品連結，商店仍會檢查帳號地區與裝置資格。
+
 ![Google Play 畫面](Docs/Images/play.png)
 
 | 快捷鍵 | 動作 |

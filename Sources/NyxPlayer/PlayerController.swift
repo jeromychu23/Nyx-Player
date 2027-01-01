@@ -270,9 +270,11 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
 
     @discardableResult
     func createDevice(name: String, profile: Profile = .defaultProfile,
-                      screen: ScreenSpec = .defaultTablet, directory: URL? = nil) throws -> DeviceController {
+                      screen: ScreenSpec = .defaultTablet, directory: URL? = nil,
+                      image: DeviceImageChoice = .automatic) throws -> DeviceController {
         guard registryLoadError == nil else { throw PlayerError("無法修改裝置清單，請先修正 devices.json。") }
-        let record = try registry.createDevice(name: name, profile: profile, screen: screen, directory: directory)
+        let record = try registry.createDevice(name: name, profile: profile, screen: screen, directory: directory,
+                                               image: image)
         let sFiles = registry.settingsFiles(for: record)
         let controller = DeviceController(record: record, settingsFiles: sFiles, pasteboard: pasteboard, app: self)
         controller.syncAppGlobalPreferences(from: primary.preferences.global)

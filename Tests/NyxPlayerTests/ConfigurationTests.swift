@@ -125,12 +125,14 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(
             atPath: files.avd.appendingPathComponent("config.ini").path))
         let ini = try String(contentsOf: files.avd.appendingPathComponent("config.ini"), encoding: .utf8)
-        for sensor in ["hw.sensors.light=no", "hw.sensors.pressure=no", "hw.sensors.humidity=no",
-                       "hw.sensors.proximity=no", "hw.sensors.magnetic_field=no",
-                       "hw.sensors.magnetic_field_uncalibrated=no", "hw.sensors.gyroscope_uncalibrated=no",
-                       "hw.sensors.temperature=no", "hw.gps=no", "hw.gsmModem=no",
-                       "hw.gpu.mode=host", "hw.lcd.vsync=60"] {
-            XCTAssertTrue(ini.contains(sensor), sensor)
+        for setting in ["hw.touchScreen=multi-touch", "hw.accelerometer=yes", "hw.gyroscope=yes",
+                        "hw.sensors.orientation=yes", "hw.sensors.light=yes", "hw.sensors.pressure=no",
+                        "hw.sensors.humidity=no", "hw.sensors.proximity=yes", "hw.sensors.magnetic_field=yes",
+                        "hw.sensors.magnetic_field_uncalibrated=no", "hw.sensors.gyroscope_uncalibrated=no",
+                        "hw.sensors.temperature=no", "hw.gps=yes", "hw.gsmModem=no",
+                        "hw.camera.back=emulated", "hw.camera.front=emulated", "hw.audioInput=no",
+                        "hw.gpu.mode=host", "hw.lcd.vsync=60"] {
+            XCTAssertTrue(ini.contains(setting + "\n"), setting)
         }
         XCTAssertEqual(try String(contentsOf: files.imagePin, encoding: .utf8), "android-37.0")
     }
@@ -143,13 +145,13 @@ final class ConfigurationTests: XCTestCase {
 
         try files.configure(.defaultProfile, sdk: sdk)
         let defaultINI = try String(contentsOf: configURL, encoding: .utf8)
-        XCTAssertTrue(defaultINI.contains("hw.gps=no\n"))
+        XCTAssertTrue(defaultINI.contains("hw.gps=yes\n"))
         XCTAssertTrue(defaultINI.contains("hw.gsmModem=no\n"))
         XCTAssertFalse(defaultINI.contains("hw.gsmModem=yes\n"))
 
         try files.configure(.defaultProfile, sdk: sdk, enableCellular: true)
         let cellularINI = try String(contentsOf: configURL, encoding: .utf8)
-        XCTAssertTrue(cellularINI.contains("hw.gps=no\n"))
+        XCTAssertTrue(cellularINI.contains("hw.gps=yes\n"))
         XCTAssertTrue(cellularINI.contains("hw.gsmModem=yes\n"))
         XCTAssertFalse(cellularINI.contains("hw.gsmModem=no\n"))
     }

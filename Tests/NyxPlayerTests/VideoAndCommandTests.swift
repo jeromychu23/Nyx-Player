@@ -68,6 +68,13 @@ final class VideoAndCommandTests: XCTestCase {
         }
     }
 
+    func testGundamEternalUsesNativeSearch() {
+        for title in ["sd鋼彈g世代永恆", "SD鋼彈 G世代 永恆", "SD鋼彈 G世代 永恆 攻略"] {
+            let uri = Destination.search(title).command[5]
+            XCTAssertEqual(uri.removingPercentEncoding, "'market://search?q=\(title)'")
+        }
+    }
+
     func testSearchCommandBoundsLongInput() throws {
         let command = Destination.search(String(repeating: "a", count: 500)).command
         let uri = try XCTUnwrap(command.dropFirst(5).first)
@@ -103,6 +110,10 @@ final class VideoAndCommandTests: XCTestCase {
     }
 
     func testGuestOrientationPreservesTabletAndPhoneBaseDirections() {
+        let landscape = "mCurrentAppOrientation=SCREEN_ORIENTATION_LANDSCAPE\n  mCurrentRotation=ROTATION_90\n"
+        XCTAssertEqual(DisplayGeometry.panelAcceleration(landscape), "9.77:0:0.81")
+        XCTAssertEqual(DisplayGeometry.panelAcceleration(landscape.replacingOccurrences(of: "LANDSCAPE", with: "UNSPECIFIED")), "0:9.77:0.81")
+        XCTAssertNil(DisplayGeometry.panelAcceleration(""))
         let tablet = ScreenSpec(2560, 1440, 360)
         XCTAssertEqual(DisplayGeometry.orientedGuestSize(screen: tablet, frameVertical: false).width, 2560)
         XCTAssertEqual(DisplayGeometry.orientedGuestSize(screen: tablet, frameVertical: true).width, 1440)
