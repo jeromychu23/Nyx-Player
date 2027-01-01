@@ -160,15 +160,18 @@ struct PerformancePreferences: Codable, Equatable {
     var level = Level.balanced
     var fastGPU = true
     var gpuBackend = GPUBackend.metalGame
+    var moltenAppCompatibility = false
     var throttleInBackground = true
     var muteWhenMinimized = false
     var quickBoot = true
 
     init(level: Level = .balanced, fastGPU: Bool = true, gpuBackend: GPUBackend = .metalGame,
-         throttleInBackground: Bool = true, muteWhenMinimized: Bool = false, quickBoot: Bool = true) {
+         moltenAppCompatibility: Bool = false, throttleInBackground: Bool = true,
+         muteWhenMinimized: Bool = false, quickBoot: Bool = true) {
         self.level = level
         self.fastGPU = fastGPU
         self.gpuBackend = gpuBackend
+        self.moltenAppCompatibility = moltenAppCompatibility
         self.throttleInBackground = throttleInBackground
         self.muteWhenMinimized = muteWhenMinimized
         self.quickBoot = quickBoot
@@ -179,6 +182,7 @@ struct PerformancePreferences: Codable, Equatable {
         level = try c.decodeIfPresent(Level.self, forKey: .level) ?? .balanced
         fastGPU = try c.decodeIfPresent(Bool.self, forKey: .fastGPU) ?? true
         gpuBackend = try c.decodeIfPresent(GPUBackend.self, forKey: .gpuBackend) ?? .metalGame
+        moltenAppCompatibility = try c.decodeIfPresent(Bool.self, forKey: .moltenAppCompatibility) ?? false
         throttleInBackground = try c.decodeIfPresent(Bool.self, forKey: .throttleInBackground) ?? true
         muteWhenMinimized = try c.decodeIfPresent(Bool.self, forKey: .muteWhenMinimized) ?? false
         quickBoot = try c.decodeIfPresent(Bool.self, forKey: .quickBoot) ?? false
@@ -264,7 +268,7 @@ struct PlayerSettings: Codable, Equatable {
             let guest = try GuestFeaturePlan(phoneNumber: device.phone, cutout: developer.cutout,
                                              muteWhenMinimized: performance.muteWhenMinimized,
                                              fastGPU: performance.fastGPU,
-                                             gpuBackend: performance.gpuBackend)
+                                             gpuBackend: performance.gpuBackend, moltenAppCompatibility: performance.moltenAppCompatibility)
             let effectiveScreen: ScreenSpec
             if display.enhancedGraphics {
                 effectiveScreen = display.selection
@@ -312,7 +316,7 @@ enum SettingsFeature: String, CaseIterable {
 
     case name, model, phone
     case screen, otherScreens, showFPS, autoRotate, enhancedGraphics, graphicsGuide
-    case resources, fastGPU, refreshRate, throttleInBackground, muteWhenMinimized, quickBoot
+    case resources, fastGPU, moltenAppCompatibility, refreshRate, throttleInBackground, muteWhenMinimized, quickBoot
     case diskUsage, compactDisk, revealStorage
     case cutout, preferADB5555
     case customDirectory, bossKey, customCursor, preventAppNap, exitPolicy
@@ -323,7 +327,7 @@ enum SettingsFeature: String, CaseIterable {
              .muteWhenMinimized, .bossKey, .customCursor, .preventAppNap, .customDirectory,
              .compactDisk, .graphicsGuide: return .live
         case .resources, .refreshRate, .screen, .otherScreens, .enhancedGraphics, .fastGPU, .phone,
-             .cutout, .preferADB5555, .model, .quickBoot: return .reboot
+             .cutout, .preferADB5555, .model, .quickBoot, .moltenAppCompatibility: return .reboot
         }
     }
 }

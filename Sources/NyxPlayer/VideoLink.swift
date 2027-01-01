@@ -23,7 +23,6 @@ struct DisplayGeometry {
     static func panelAcceleration(_ state: String) -> String? {
         guard let orientation = state.split(separator: "\n").first(where: { $0.contains("mCurrentAppOrientation=") }),
               let rotation = state.split(separator: "\n").first(where: { $0.contains("mCurrentRotation=") }) else { return nil }
-        // Release the simulated tilt when returning to a sensor-driven launcher.
         if orientation.contains("SCREEN_ORIENTATION_UNSPECIFIED") { return "0:9.77:0.81" }
         switch rotation.split(separator: "=").last {
         case "ROTATION_0": return "0:9.77:0.81"

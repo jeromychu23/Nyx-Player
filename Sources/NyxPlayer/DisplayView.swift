@@ -229,6 +229,10 @@ private final class MetalFramePresenter {
         return shouldSchedule
     }
 
+    func invalidateReportedSize() {
+        lock.withLock { reportedSize = .zero }
+    }
+
     func present(metadata: @escaping (Int, Int) -> Void) {
         presentation.async { [self] in
             guard let size = drawLatest(drawableSize: layer.drawableSize) else { return }
@@ -588,7 +592,10 @@ final class AndroidDisplay: NSView {
 
     func configure(screen guestScreen: ScreenSpec, showFPS: Bool, autoRotate: Bool,
                    enhancedGraphics: Bool, customCursor: Bool) {
-        if self.guestScreen != guestScreen || self.autoRotate != autoRotate { lastReportedSize = .zero }
+        if self.guestScreen != guestScreen || self.autoRotate != autoRotate {
+            lastReportedSize = .zero
+            metal?.invalidateReportedSize()
+        }
         self.guestScreen = guestScreen
         let showFPSChanged = showFPS != self.showFPS
         self.showFPS = showFPS

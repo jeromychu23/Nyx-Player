@@ -57,15 +57,18 @@ struct GuestFeaturePlan: Equatable {
     let muteWhenMinimized: Bool
     let fastGPU: Bool
     let gpuBackend: PerformancePreferences.GPUBackend
+    let moltenAppCompatibility: Bool
 
     init(phoneNumber: String, cutout: DeveloperPreferences.Cutout,
          muteWhenMinimized: Bool, fastGPU: Bool,
-         gpuBackend: PerformancePreferences.GPUBackend = .metalGame) throws {
+         gpuBackend: PerformancePreferences.GPUBackend = .metalGame,
+         moltenAppCompatibility: Bool = false) throws {
         self.phoneNumber = try Self.normalizePhoneNumber(phoneNumber)
         self.cutout = cutout
         self.muteWhenMinimized = muteWhenMinimized
         self.fastGPU = fastGPU
         self.gpuBackend = gpuBackend
+        self.moltenAppCompatibility = fastGPU && gpuBackend == .metalMoltenAngle && moltenAppCompatibility
     }
 
     var emulatorGPU: String { fastGPU ? "host" : "lavapipe" }
@@ -177,7 +180,16 @@ final class GuestPowerController {
         lock.withLock { sleeping }
     }
 
-    func setPaused(_ paused: Bool, effectiveRefreshRate: Int, shell: ([String]) throws -> String) {
+    @discardableResult
+    func setPaused(_ paused: Bool, effectiveRefreshRate: Int, shell: ([String]) throws -> String) -> Bool {
+        for _ in 0..<2 {
+            applyPause(paused, effectiveRefreshRate: effectiveRefreshRate, shell: shell)
+            if lock.withLock({ sleeping == paused && (paused || !loweredRefreshRate) }) { return true }
+        }
+        return false
+    }
+
+    private func applyPause(_ paused: Bool, effectiveRefreshRate: Int, shell: ([String]) throws -> String) {
         lock.withLock {
             if paused, !sleeping {
                 guard (try? shell(["input", "keyevent", "KEYCODE_SLEEP"])) != nil else { return }
@@ -186,11 +198,12 @@ final class GuestPowerController {
                     loweredRefreshRate = true
                 }
                 sleeping = true
-            } else if !paused, sleeping {
+            } else if !paused {
                 if loweredRefreshRate,
                    (try? shell(["settings", "put", "system", "peak_refresh_rate", "\(effectiveRefreshRate).0"])) != nil {
                     loweredRefreshRate = false
                 }
+                guard sleeping else { return }
                 let woke = (try? shell(["input", "keyevent", "KEYCODE_WAKEUP"])) != nil
                 _ = try? shell(["wm", "dismiss-keyguard"])
                 if woke {
@@ -205,6 +218,51 @@ final class GuestPowerController {
     }
 }
 
+/// Keep the trigger in the guest. A round trip through the host can miss EGL initialization.
+/// Only the session's verified ADB transport runs this script. Closing its PTY stops logcat.
+enum GuestAppGraphics {
+    static let script = #"""
+    set -eu
+    dumpsys -t 3 SurfaceFlinger | grep -q '^GLES:.*ANGLE.*MoltenVK' || exit 1
+    angle=debug.angle.feature_overrides_enabled
+    hwui=debug.hwui.renderer
+    target=exposeES32ForTesting
+    restore() {
+        if [ "$chrome" = 1 ] && [ "$(getprop "$angle")" = "$target" ]; then
+            setprop "$angle" ""
+        fi
+        if [ "$previous" = skiagl ] && [ "$(getprop "$hwui")" = skiavk ]; then
+            setprop "$hwui" skiagl
+        fi
+    }
+    logcat -b events -v epoch -v threadtime -T "$(date '+%m-%d %H:%M:%S.%3N')" \
+        -e ',com[.]android[.](chrome(:privileged_process[0-9]+)?|vending),' -s am_proc_start:I |
+    while read -r stamp server thread level tag event; do
+        [ "$tag" = 'am_proc_start:' ] || continue
+        case "$event" in
+            "[0,"*",com.android.chrome,"*activity,*|"[0,"*",com.android.chrome:privileged_process"[0-9]*,*) chrome=1 ;;
+            "[0,"*",com.android.vending,"*activity,*) chrome=0 ;;
+            *) continue ;;
+        esac
+        # Ignore stale starts, including a GPU process already covered by a Chrome launch.
+        ms=${stamp%.*}${stamp#*.}
+        case "$ms" in ''|*[!0-9]*) continue ;; esac
+        age=$(( $(date +%s%3N) - ms ))
+        [ "$age" -ge 0 ] && [ "$age" -lt 250 ] || continue
+        [ -z "$(getprop "$angle")" ] || continue
+        previous=$(getprop "$hwui")
+        case "$previous" in skiagl|skiavk) ;; *) continue ;; esac
+        # Both properties are guest-wide. Only undo our own writes, including on disconnect.
+        trap restore EXIT
+        trap 'exit 0' HUP INT TERM
+        if [ "$chrome" = 1 ]; then setprop "$angle" "$target"; fi
+        if [ "$previous" = skiagl ]; then setprop "$hwui" skiavk; fi
+        sleep 0.6
+        restore
+        trap - EXIT INT TERM HUP
+    done
+    """#
+}
 enum GuestCutoutController {
     private static let prefix = "com.android.internal.display.cutout.emulation."
     private static let supported = [prefix + "corner", prefix + "tall"]
