@@ -146,7 +146,7 @@ final class CapacityTests: XCTestCase {
         address.sin_port = UInt16(5555).bigEndian
         let result = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         // A port already occupied by another emulator is also a valid test case.
