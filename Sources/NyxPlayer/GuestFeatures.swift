@@ -163,6 +163,25 @@ enum GuestLoginGraphics {
     }
 }
 
+enum GuestDisplayReconciler {
+    static func signature(for screen: ScreenSpec) -> String {
+        "\(screen.width)x\(screen.height)@\(screen.dpi)"
+    }
+
+    static func reconcile(screen: ScreenSpec, files: PlayerFiles, shell: ([String]) throws -> String) throws {
+        try files.rejectSymlink(files.root)
+        try files.rejectSymlink(files.displaySpec)
+        let expected = signature(for: screen)
+        let previous = try? String(contentsOf: files.displaySpec, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if previous == expected { return }
+        _ = try shell(["wm", "size", "reset"])
+        _ = try shell(["wm", "density", "reset"])
+        try files.prepare()
+        try PlayerFiles.privateWrite(Data(expected.utf8), to: files.displaySpec)
+    }
+}
+
 enum GuestRadioController {
     static func disableUnusedRadios(shell: ([String]) throws -> String) {
         _ = try? shell(["settings", "put", "global", "ble_scan_always_enabled", "0"])

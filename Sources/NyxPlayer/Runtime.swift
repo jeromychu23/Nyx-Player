@@ -264,6 +264,8 @@ final class Runtime {
         }
         do { try GuestLoginGraphics.apply(plan.guest, shell: { try self.shell($0) }) }
         catch { warnings.append("無法套用 Google 登入相容設定，請改用 ANGLE + MoltenVK。") }
+        do { try GuestDisplayReconciler.reconcile(screen: plan.screen, files: files, shell: { try self.shell($0) }) }
+        catch { warnings.append("無法重設 Android 顯示尺寸覆寫。") }
         if firstBoot { GuestRadioController.disableUnusedRadios(shell: { try self.shell($0) }) }
         if plan.guest.moltenAppCompatibility {
             do {

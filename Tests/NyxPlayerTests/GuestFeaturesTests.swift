@@ -355,6 +355,73 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(wakes, 2)
         XCTAssertFalse(power.isSleeping)
     }
+
+    func testDisplayReconcilerResetsOverridesOnSpecChangeAndPreservesReceiptSafety() throws {
+        let root = try TestSupport.temporaryDirectory(self)
+        let files = PlayerFiles(root: root.appendingPathComponent("player"))
+        var commands = [[String]]()
+        var failDensityReset = false
+
+        func shell(_ args: [String]) throws -> String {
+            commands.append(args)
+            if failDensityReset, args == ["wm", "density", "reset"] {
+                throw PlayerError("wm density reset failed")
+            }
+            return ""
+        }
+
+        let standardTablet = ScreenSpec(1600, 900, 225)
+        try GuestDisplayReconciler.reconcile(screen: standardTablet, files: files, shell: shell)
+        XCTAssertEqual(commands, [
+            ["wm", "size", "reset"],
+            ["wm", "density", "reset"]
+        ])
+        XCTAssertEqual(try String(contentsOf: files.displaySpec, encoding: .utf8), "1600x900@225")
+        let receiptMode = try XCTUnwrap((try FileManager.default.attributesOfItem(
+            atPath: files.displaySpec.path)[.posixPermissions] as? NSNumber)?.intValue)
+        XCTAssertEqual(receiptMode & 0o777, 0o600)
+
+        commands.removeAll()
+        try GuestDisplayReconciler.reconcile(screen: standardTablet, files: files, shell: shell)
+        XCTAssertTrue(commands.isEmpty)
+
+        let phone = ScreenSpec(900, 1600, 300)
+        try GuestDisplayReconciler.reconcile(screen: phone, files: files, shell: shell)
+        XCTAssertEqual(commands, [
+            ["wm", "size", "reset"],
+            ["wm", "density", "reset"]
+        ])
+        XCTAssertEqual(try String(contentsOf: files.displaySpec, encoding: .utf8), "900x1600@300")
+
+        commands.removeAll()
+        let enhancedTablet = ScreenSpec(2560, 1440, 360)
+        failDensityReset = true
+        XCTAssertThrowsError(try GuestDisplayReconciler.reconcile(screen: enhancedTablet, files: files, shell: shell))
+        XCTAssertEqual(commands, [
+            ["wm", "size", "reset"],
+            ["wm", "density", "reset"]
+        ])
+        XCTAssertEqual(try String(contentsOf: files.displaySpec, encoding: .utf8), "900x1600@300")
+
+        commands.removeAll()
+        failDensityReset = false
+        try GuestDisplayReconciler.reconcile(screen: enhancedTablet, files: files, shell: shell)
+        XCTAssertEqual(commands, [
+            ["wm", "size", "reset"],
+            ["wm", "density", "reset"]
+        ])
+        XCTAssertEqual(try String(contentsOf: files.displaySpec, encoding: .utf8), "2560x1440@360")
+
+        let externalTarget = root.appendingPathComponent("outside-display-spec")
+        try Data("untouched".utf8).write(to: externalTarget)
+        try FileManager.default.removeItem(at: files.displaySpec)
+        try FileManager.default.createSymbolicLink(at: files.displaySpec, withDestinationURL: externalTarget)
+
+        commands.removeAll()
+        XCTAssertThrowsError(try GuestDisplayReconciler.reconcile(screen: standardTablet, files: files, shell: shell))
+        XCTAssertTrue(commands.isEmpty)
+        XCTAssertEqual(try String(contentsOf: externalTarget, encoding: .utf8), "untouched")
+    }
 }
 
 private final class OverlayADB {
