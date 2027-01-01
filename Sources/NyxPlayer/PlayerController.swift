@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Sparkle
 import SwiftUI
 
 final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate, NSWindowDelegate {
@@ -15,6 +16,9 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     @Published private(set) var availableUpdate: UpdateRelease?
     @Published private(set) var checkingUpdates = false
     @Published private var dismissedUpdateTag: String?
+    @MainActor private lazy var updateInstaller = SPUStandardUpdaterController(
+        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
+    )
 
     var showsUpdateBanner: Bool {
         guard let update = availableUpdate else { return false }
@@ -194,6 +198,15 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         }
         manager?.makeKeyAndOrderFront(nil)
         showingUpdateSheet = true
+    }
+
+    @MainActor func installUpdate() {
+        guard !anyManagingDisk else {
+            alert("請等待磁碟作業完成，再開始更新。")
+            return
+        }
+        showingUpdateSheet = false
+        updateInstaller.checkForUpdates(nil)
     }
 
     @discardableResult

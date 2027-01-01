@@ -78,12 +78,22 @@ for required in \
 done
 
 echo "==> Checking binary architectures"
-for bin in "$APP/Contents/MacOS/NyxPlayer" "$APP/Contents/MacOS/Nyx-Bridge"; do
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+for bin in "$APP/Contents/MacOS/NyxPlayer" "$APP/Contents/MacOS/Nyx-Bridge" \
+    "$SPARKLE/Sparkle" "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app/Contents/MacOS/Updater" \
+    "$SPARKLE/XPCServices/Installer.xpc/Contents/MacOS/Installer" \
+    "$SPARKLE/XPCServices/Downloader.xpc/Contents/MacOS/Downloader"; do
     [[ -x "$bin" ]] || { echo "FAIL: Not executable: $bin" >&2; exit 1; }
     BIN_ARCHS=$(lipo -archs "$bin")
     [[ "$BIN_ARCHS" == *arm64* ]] || { echo "FAIL: $bin missing arm64 ($BIN_ARCHS)" >&2; exit 1; }
     echo "  $(basename "$bin"): $BIN_ARCHS"
 done
+
+echo "==> Checking Sparkle linkage and license"
+otool -L "$APP/Contents/MacOS/NyxPlayer" | grep -F '@rpath/Sparkle.framework/' >/dev/null
+otool -l "$APP/Contents/MacOS/NyxPlayer" | grep -F 'path @executable_path/../Frameworks (offset' >/dev/null
+grep -F 'https://sparkle-project.org/' "$APP/Contents/Resources/ThirdPartyNotices.txt" >/dev/null
+codesign --verify --deep --strict "$SPARKLE"
 
 echo "==> Checking bundle hygiene (no private/AVD leaks)"
 LEAKS=$(find "$APP" \( -name "*.private" -o -name "*.private.json" -o -name "*.avd" -o -name "*.keystore" -o -name "devices.json" -o -name "imei*" \) 2>/dev/null || true)

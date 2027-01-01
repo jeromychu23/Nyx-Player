@@ -8,6 +8,10 @@ printf '%s\n' 'Nyx Player · Open-source components' \
     'For the Apache License text see google.golang.org/grpc below.' \
     'Android SDK, Play Store and Google services are supplied by the local Android SDK installation.' ''
 
+printf 'Sparkle · https://sparkle-project.org/\n\n'
+cat .build/artifacts/sparkle/Sparkle/LICENSE
+printf '\n\n-----\n'
+
 go_root="$(go env GOROOT)"
 printf 'Go standard library · %s\n\n' "$(go version)"
 cat "$go_root/LICENSE"
