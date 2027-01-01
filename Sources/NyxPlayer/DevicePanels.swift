@@ -135,7 +135,17 @@ struct PerformancePanel: View {
                         SettingPicker("渲染後端", $draft.performance.gpuBackend,
                                       PerformancePreferences.GPUBackend.allCases) { $0.rawValue }
                             .frame(width: 248)
-                        SettingNote("預設「Metal + MoltenVK」。個別遊戲或登入頁若異常，可改試其他後端。")
+                        switch draft.performance.gpuBackend {
+                        case .metalGame:
+                            SettingNote("若 Play 商店顯示遊戲不相容，可試 ANGLE + KosmicKrisp（ES 3.1）。")
+                        case .metalKosmicAngle:
+                            SettingNote("若戰鬥畫面出現綠色色塊，可試 ANGLE + MoltenVK。")
+                        case .metalMoltenAngle:
+                            Toggle("Chrome 與 Play 商店啟動相容（實驗）",
+                                   isOn: $draft.performance.moltenAppCompatibility)
+                                .toggleStyle(.checkbox)
+                                .help("偵測 Chrome 和商店啟動，短暫調整整台 Android 的繪圖屬性。儲存後重新開機套用。")
+                        }
                     }
                 }
             }

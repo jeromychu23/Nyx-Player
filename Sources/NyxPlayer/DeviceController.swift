@@ -555,9 +555,9 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
     func search() {
         let alert = NSAlert()
         alert.messageText = "搜尋 Google Play"
-        alert.informativeText = "輸入想要安裝的應用程式名稱。"
+        alert.informativeText = "輸入應用程式名稱，或貼上 Google Play 商品網址直接開啟商店頁面。"
         let field = NSSearchField(frame: .init(x: 0, y: 0, width: 300, height: 26))
-        field.placeholderString = "搜尋應用程式"
+        field.placeholderString = "應用程式名稱或 Google Play 網址"
         alert.accessoryView = field
         alert.addButton(withTitle: "搜尋")
         alert.addButton(withTitle: "取消")

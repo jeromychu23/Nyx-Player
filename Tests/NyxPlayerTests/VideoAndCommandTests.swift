@@ -53,6 +53,21 @@ final class VideoAndCommandTests: XCTestCase {
         XCTAssertEqual(command.suffix(2), ["-p", "com.android.vending"])
     }
 
+    func testPlayProductLinksForwardOnlyTheApplicationID() {
+        let url = "https://play.google.com/store/apps/details"
+        let id = "com.bandainamcoent.gget_WW"
+        let expected = ["am", "start", "-a", "android.intent.action.VIEW", "-d",
+                        "'market://details?id=\(id)'", "-p", "com.android.vending"]
+        XCTAssertEqual(Destination.search("\(url)?id=\(id)").command, expected)
+        XCTAssertEqual(Destination.search("\(url)?hl=zh_TW&id=\(id)&referrer=abc#more").command, expected)
+        for link in ["https://play.google.com.example.org/store/apps/details?id=a.b",
+                     "https://user@play.google.com/store/apps/details?id=a.b",
+                     "\(url)?id=a.b&id=c.d", "\(url)?id=a..b", "\(url)?id=a.b%27%3B",
+                     "\(url)?id=a.b%0A", "\(url)?id", "\(url)/extra?id=a.b"] {
+            XCTAssertTrue(Destination.search(link).command[5].hasPrefix("'market://search?q="))
+        }
+    }
+
     func testSearchCommandBoundsLongInput() throws {
         let command = Destination.search(String(repeating: "a", count: 500)).command
         let uri = try XCTUnwrap(command.dropFirst(5).first)

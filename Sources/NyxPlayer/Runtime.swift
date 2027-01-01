@@ -48,6 +48,7 @@ final class Runtime {
     private var video: VideoLink?
     private var server: Process?
     private var emulator: Process?
+    private var appGraphics: Process?
     private var verified = false
     private var quickBoot: QuickBootSession?
     private var reachedReady = false
@@ -185,6 +186,7 @@ final class Runtime {
     private func run(_ destination: Destination) throws {
         lock.withLock { shuttingDown = false }
         emit(.progress("準備 Android 裝置", 0.08))
+        let firstBoot = !FileManager.default.fileExists(atPath: files.avd.path)
         try files.configure(profile, sdk: sdk, screen: plan.screen,
                             fastGPU: plan.guest.fastGPU, refreshRate: plan.effectiveRefreshRate,
                             handset: plan.handset, enableCellular: plan.guest.phoneNumber != nil)
@@ -261,7 +263,16 @@ final class Runtime {
         }
         do { try GuestLoginGraphics.apply(plan.guest, shell: { try self.shell($0) }) }
         catch { warnings.append("無法套用 Google 登入相容設定，請改用 ANGLE + MoltenVK。") }
-        GuestRadioController.disableUnusedRadios(shell: { try self.shell($0) })
+        if firstBoot { GuestRadioController.disableUnusedRadios(shell: { try self.shell($0) }) }
+        if plan.guest.moltenAppCompatibility {
+            do {
+                appGraphics = try Child.launch(sdk.adb, ports.adbTarget + ["shell", "-tt", GuestAppGraphics.script],
+                                               env: environment)
+                appGraphics?.terminationHandler = { [weak self] _ in self?.wake.signal() }
+            } catch {
+                warnings.append("無法啟用 Chrome 與 Play 商店啟動相容設定。")
+            }
+        }
         try installHome()
         do { _ = try shell(["settings", "put", "global", "device_name", "'\(plan.handset.name)'"]) }
         catch { warnings.append("無法更新 Android 裝置名稱。") }
@@ -296,6 +307,10 @@ final class Runtime {
         var appliedMode: VideoPowerMode = .active
         while !stopping {
             try checkChildren()
+            if appGraphics?.isRunning == false {
+                appGraphics = nil
+                emit(.notice("Chrome 與 Play 商店啟動相容功能已停止。"))
+            }
             if lock.withLock({ video?.running }) != true {
                 guard restarts < 2 else { throw PlayerError("Android 畫面連線中斷，請重新啟動裝置。") }
                 restarts += 1
@@ -306,10 +321,12 @@ final class Runtime {
                 return (actions.isEmpty ? nil : actions.removeFirst(), muteRequested, needsStorageReading, videoMode)
             }
             if appliedMode != currentMode {
-                appliedMode = currentMode
-                guestPower.setPaused(currentMode == .paused,
-                                     effectiveRefreshRate: plan.effectiveRefreshRate,
-                                     shell: { try self.shell($0) })
+                if guestPower.setPaused(currentMode == .paused, effectiveRefreshRate: plan.effectiveRefreshRate,
+                                        shell: { try self.shell($0) }) {
+                    appliedMode = currentMode
+                } else {
+                    emit(.notice("無法切換 Android 休眠狀態，請還原視窗或重新啟動裝置。"))
+                }
             }
             if appliedMute != shouldMute {
                 appliedMute = shouldMute
@@ -332,7 +349,7 @@ final class Runtime {
                 actions.isEmpty &&
                 !needsStorageReading &&
                 muteRequested == appliedMute &&
-                videoMode == appliedMode &&
+                videoMode == currentMode &&
                 server?.isRunning == true &&
                 emulator?.isRunning == true &&
                 video?.running == true
@@ -449,6 +466,8 @@ final class Runtime {
 
     private func shutdown() {
         defer { portLease.release() }
+        Child.stop(appGraphics)
+        appGraphics = nil
         let stream = lock.withLock { () -> VideoLink? in
             shuttingDown = true
             Child.setBackgroundQoS(emulator, enabled: false)
