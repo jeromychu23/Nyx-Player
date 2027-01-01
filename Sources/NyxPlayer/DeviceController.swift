@@ -132,6 +132,8 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
                 window.setFrame(frame, display: false)
             }
             device = window
+        } else if device?.isVisible == false {
+            displaySizeDidChange(width: screen.width, height: screen.height)
         }
         if device?.isMiniaturized == true { device?.deminiaturize(nil) }
         device?.makeKeyAndOrderFront(nil)
@@ -142,7 +144,8 @@ final class DeviceController: NSObject, ObservableObject, Identifiable, NSWindow
 
     func displaySizeDidChange(width: Int, height: Int) {
         guard let device, !device.styleMask.contains(.fullScreen),
-              let visible = device.screen?.visibleFrame, width > 0, height > 0 else { return }
+              let visible = (device.screen ?? app?.managerWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame,
+              width > 0, height > 0 else { return }
         let current = device.frame
         let size = PlayerController.windowSize(width: width, height: height, visible: visible)
         let x = max(visible.minX, min(visible.maxX - size.width, current.midX - size.width / 2))

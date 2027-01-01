@@ -69,6 +69,7 @@ enum CoreTestMain {
         let settings = SettingsModelTests()
         run("settings defaults", settings, settings.testSettingsTypesAndDefaultsMatchSixPanels)
         run("computed settings selections", settings, settings.testComputedSelectionsAndBalancedLevel)
+        run("device form factor projection", settings, settings.testDeviceFormFactorProjectionSyncsDisplayKindAndDecodesLegacyV1JSON)
         run("legacy settings migration", settings, settings.testLegacyProfileMigratesWhenSettingsDocumentIsAbsent)
         run("corrupt legacy preservation", settings, settings.testCorruptLegacyProfileCannotBeLoadedOrOverwrittenWithDefaults)
         run("settings round trip", settings, settings.testSettingsSaveLoadRoundTripAndPrivatePermissions)

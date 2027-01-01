@@ -9,6 +9,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -29,8 +30,11 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class HomeActivity extends Activity {
-    private static final String PLAY_STORE_PACKAGE = "com.android.vending";
-    private static final String CHROME_PACKAGE = "com.android.chrome";
+    private static final PinnedApp[] PINNED_APPS = {
+        new PinnedApp("com.android.vending", "Google Play", false, null),
+        new PinnedApp("com.android.chrome", "Chrome", false, null),
+        new PinnedApp("com.android.settings", "Settings", true, Settings.ACTION_SETTINGS),
+    };
     private static final int GRID_LEFT_DP = 75;
     private static final int GRID_TOP_DP = 66;
     private static final int GRID_RIGHT_DP = 40;
@@ -120,26 +124,80 @@ public final class HomeActivity extends Activity {
             return;
         }
         appGrid.removeAllViews();
-        addPinnedTile(PLAY_STORE_PACKAGE, "Google Play");
-        addPinnedTile(CHROME_PACKAGE, "Chrome");
+        for (PinnedApp entry : PINNED_APPS) {
+            addPinnedTile(entry);
+        }
         for (LaunchableApp app : findUserApps()) {
             addTile(app.label, app.icon, app.packageName, app.launchIntent);
         }
     }
 
-    private void addPinnedTile(String packageName, String label) {
+    private void addPinnedTile(PinnedApp entry) {
         PackageManager packageManager = getPackageManager();
-        Intent launchIntent = packageManager.getLaunchIntentForPackage(packageName);
+        Intent launchIntent = packageManager.getLaunchIntentForPackage(entry.packageName);
+        ResolveInfo resolved = null;
         if (launchIntent == null) {
+            if (entry.fallbackAction == null) {
+                return;
+            }
+            launchIntent = new Intent(entry.fallbackAction);
+            resolved = packageManager.resolveActivity(launchIntent, 0);
+            if (resolved == null) {
+                return;
+            }
+        }
+        Drawable icon = loadPinnedIcon(packageManager, entry.packageName, resolved);
+        if (icon == null) {
             return;
         }
-        Drawable icon;
+        String label = loadPinnedLabel(packageManager, entry, resolved);
+        addTile(label, icon, entry.packageName, launchIntent);
+    }
+
+    private Drawable loadPinnedIcon(
+            PackageManager packageManager, String packageName, ResolveInfo resolved) {
         try {
-            icon = packageManager.getApplicationIcon(packageName);
+            return packageManager.getApplicationIcon(packageName);
         } catch (PackageManager.NameNotFoundException exception) {
-            return;
+            return resolved != null ? resolved.loadIcon(packageManager) : null;
         }
-        addTile(label, icon, packageName, launchIntent);
+    }
+
+    private String loadPinnedLabel(
+            PackageManager packageManager, PinnedApp entry, ResolveInfo resolved) {
+        if (!entry.useSystemLabel) {
+            return entry.fallbackLabel;
+        }
+        try {
+            ApplicationInfo appInfo = packageManager.getApplicationInfo(entry.packageName, 0);
+            CharSequence appLabel = packageManager.getApplicationLabel(appInfo);
+            if (appLabel != null) {
+                String trimmed = appLabel.toString().trim();
+                if (!trimmed.isEmpty()) {
+                    return trimmed;
+                }
+            }
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        if (resolved != null) {
+            CharSequence resolvedLabel = resolved.loadLabel(packageManager);
+            if (resolvedLabel != null) {
+                String trimmed = resolvedLabel.toString().trim();
+                if (!trimmed.isEmpty()) {
+                    return trimmed;
+                }
+            }
+        }
+        return entry.fallbackLabel;
+    }
+
+    private static boolean isPinnedPackage(String packageName) {
+        for (PinnedApp entry : PINNED_APPS) {
+            if (entry.packageName.equals(packageName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<LaunchableApp> findUserApps() {
@@ -157,8 +215,7 @@ public final class HomeActivity extends Activity {
             ApplicationInfo applicationInfo = candidate.activityInfo.applicationInfo;
             String packageName = applicationInfo.packageName;
             if (getPackageName().equals(packageName)
-                    || PLAY_STORE_PACKAGE.equals(packageName)
-                    || CHROME_PACKAGE.equals(packageName)
+                    || isPinnedPackage(packageName)
                     || (applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0
                     || !seenPackages.add(packageName)) {
                 continue;
@@ -238,6 +295,24 @@ public final class HomeActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private static final class PinnedApp {
+        private final String packageName;
+        private final String fallbackLabel;
+        private final boolean useSystemLabel;
+        private final String fallbackAction;
+
+        private PinnedApp(
+                String packageName,
+                String fallbackLabel,
+                boolean useSystemLabel,
+                String fallbackAction) {
+            this.packageName = packageName;
+            this.fallbackLabel = fallbackLabel;
+            this.useSystemLabel = useSystemLabel;
+            this.fallbackAction = fallbackAction;
+        }
     }
 
     private static final class LaunchableApp {

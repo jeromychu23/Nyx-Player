@@ -430,7 +430,7 @@ final class AndroidDisplay: NSView {
 
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Android 平板畫面")
+        setAccessibilityLabel("Android 畫面")
     }
 
     required init?(coder: NSCoder) { nil }

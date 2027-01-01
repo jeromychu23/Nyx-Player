@@ -17,7 +17,7 @@ enum SettingsTab: String, CaseIterable, Codable {
 
     var height: CGFloat {
         switch self {
-        case .device: return 392
+        case .device: return 472
         case .display: return 505
         case .performance: return 666
         case .data: return 466
@@ -109,6 +109,12 @@ struct ScreenSpec: Codable, Equatable, Hashable {
     }
 }
 
+enum DeviceFormFactor: String, CaseIterable, Equatable {
+    case tablet = "平板", phone = "手機"
+
+    var symbol: String { self == .tablet ? "ipad.landscape" : "iphone" }
+}
+
 struct DisplayPreferences: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable {
         case tablet = "平板", phone = "智慧型手機", custom = "自訂"
@@ -121,6 +127,16 @@ struct DisplayPreferences: Codable, Equatable {
     var showFPS = false
     var autoRotate = true
     var enhancedGraphics = false
+    var formFactor: DeviceFormFactor? {
+        switch kind {
+        case .tablet: return .tablet
+        case .phone: return .phone
+        case .custom: return nil
+        }
+    }
+    mutating func selectFormFactor(_ mode: DeviceFormFactor) {
+        kind = mode == .tablet ? .tablet : .phone
+    }
     var selection: ScreenSpec {
         switch kind {
         case .tablet: return tablet
@@ -314,7 +330,7 @@ enum SettingsFeature: String, CaseIterable {
         case live = "已接上", reboot = "下次開機"
     }
 
-    case name, model, phone
+    case name, formFactor, model, phone
     case screen, otherScreens, showFPS, autoRotate, enhancedGraphics, graphicsGuide
     case resources, fastGPU, moltenAppCompatibility, refreshRate, throttleInBackground, muteWhenMinimized, quickBoot
     case diskUsage, compactDisk, revealStorage
@@ -326,7 +342,7 @@ enum SettingsFeature: String, CaseIterable {
         case .name, .diskUsage, .revealStorage, .exitPolicy, .showFPS, .autoRotate, .throttleInBackground,
              .muteWhenMinimized, .bossKey, .customCursor, .preventAppNap, .customDirectory,
              .compactDisk, .graphicsGuide: return .live
-        case .resources, .refreshRate, .screen, .otherScreens, .enhancedGraphics, .fastGPU, .phone,
+        case .formFactor, .resources, .refreshRate, .screen, .otherScreens, .enhancedGraphics, .fastGPU, .phone,
              .cutout, .preferADB5555, .model, .quickBoot, .moltenAppCompatibility: return .reboot
         }
     }

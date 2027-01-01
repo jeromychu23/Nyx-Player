@@ -1,52 +1,81 @@
 import SwiftUI
 
 struct DevicePanel: View {
-    @Binding var device: DevicePreferences
+    @Binding var draft: PlayerSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SettingRow("裝置名稱", .name) {
-                TextField("裝置名稱", text: $device.name)
+                TextField("裝置名稱", text: $draft.device.name)
             }
-            SettingRow("手機型號", .model) {
+            SettingRow("裝置模式", .formFactor) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        ForEach(DeviceFormFactor.allCases, id: \.self) { mode in
+                            RadioChoice(
+                                mode.rawValue,
+                                Optional(mode),
+                                selection: Binding<DeviceFormFactor?>(
+                                    get: { draft.display.formFactor },
+                                    set: { if let selected = $0 { draft.display.selectFormFactor(selected) } }
+                                ),
+                                symbol: mode.symbol
+                            )
+                        }
+                    }
+                    SettingNote(formFactorNote)
+                }
+            }
+            SettingRow("裝置型號", .model) {
                 HStack(spacing: 9) {
                     ForEach(DevicePreferences.ModelSource.allCases, id: \.self) { mode in
-                        RadioChoice(mode.rawValue, mode, selection: $device.source)
+                        RadioChoice(mode.rawValue, mode, selection: $draft.device.source)
                     }
                 }
             }
             SettingBox(height: 106) {
-                if device.source == .preset {
+                if draft.device.source == .preset {
                     HStack {
-                        Text("手機品牌：")
-                        Text(device.brand).foregroundStyle(Color.secondaryLabel)
+                        Text("裝置品牌：")
+                        Text(draft.device.brand).foregroundStyle(Color.secondaryLabel)
                     }.frame(height: 21)
                     HStack {
-                        Text("手機型號：")
-                        SettingPicker("預設手機型號", Binding(get: { device.handset },
-                            set: { device.presetCode = $0.code }), Handset.presets) { $0.name }
+                        Text("裝置型號：")
+                        SettingPicker("預設裝置型號", Binding(get: { draft.device.handset },
+                            set: { draft.device.presetCode = $0.code }), Handset.presets) { $0.name }
                     }.frame(height: 21)
                     HStack {
                         Text("入網型號：")
-                        Text(device.code).foregroundStyle(Color.secondaryLabel)
+                        Text(draft.device.code).foregroundStyle(Color.secondaryLabel)
                     }.frame(height: 21)
                 } else {
-                    modelField("手機品牌", $device.customBrand)
-                    modelField("手機型號", $device.customModel)
-                    modelField("入網型號", $device.customCode)
+                    modelField("裝置品牌", $draft.device.customBrand)
+                    modelField("裝置型號", $draft.device.customModel)
+                    modelField("入網型號", $draft.device.customCode)
                 }
             }.padding(.leading, 140)
             SettingNote("型號用於設定 AVD 與 Android 顯示名稱，不改寫 Play 映像的系統型號。")
                 .padding(.leading, 140)
             SettingRow("手機號碼", .phone) {
                 VStack(alignment: .leading, spacing: 5) {
-                    TextField("選填，請使用測試號碼", text: $device.phone)
+                    TextField("選填，請使用測試號碼", text: $draft.device.phone)
                     SettingNote("下次啟動傳給模擬器，無法接收真實簡訊。")
                 }
             }
         }
         .padding(.top, 18)
         .textFieldStyle(SettingFieldStyle())
+    }
+
+    private var formFactorNote: String {
+        switch draft.display.kind {
+        case .tablet:
+            return "目前平板 \(draft.display.tablet.dimensions)（\(draft.display.tablet.dpi) DPI），可在「顯示」調整解析度。"
+        case .phone:
+            return "目前手機 \(draft.display.phone.dimensions)（\(draft.display.phone.dpi) DPI），可在「顯示」調整解析度。"
+        case .custom:
+            return "目前在「顯示」使用自訂解析度 \(draft.display.custom.dimensions)，點選平板或手機可切回預設。"
+        }
     }
 
     private func modelField(_ label: String, _ text: Binding<String>) -> some View {

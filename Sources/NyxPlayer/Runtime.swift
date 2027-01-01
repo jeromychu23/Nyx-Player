@@ -250,7 +250,7 @@ final class Runtime {
             return packages.contains("package:com.android.vending") && packages.contains("package:com.google.android.gms")
         }
         try checkChildren()
-        emit(.progress("準備平板桌面", 0.76))
+        emit(.progress("準備 Android 桌面", 0.76))
         var warnings = [String]()
         if plan.preferADB5555, ports.console != 5554 {
             warnings.append("5554 或 5555 已被使用，ADB 已改用 \(ports.console + 1)。")
@@ -283,7 +283,7 @@ final class Runtime {
         try checkChildren()
         emit(.progress("連接 Android 畫面", 0.91))
         _ = try shell(["am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"])
-        try confirmForeground("com.nyx.launcher", message: "平板桌面未能啟動。")
+        try confirmForeground("com.nyx.launcher", message: "Android 桌面未能啟動。")
         try attach(connection)
         var playNeedsRetry = false
         if destination == .play {
@@ -417,7 +417,7 @@ final class Runtime {
         let installed = (try? shell(["pm", "path", "com.nyx.launcher"]))?.hasPrefix("package:") == true
         if current != digest || !installed {
             let result = try adb(["install", "-r", launcher.path], timeout: 50)
-            guard result.contains("Success") else { throw PlayerError("無法安裝 Nyx 的平板桌面。") }
+            guard result.contains("Success") else { throw PlayerError("無法安裝 Nyx 的 Android 桌面。") }
             try PlayerFiles.privateWrite(Data(digest.utf8), to: receipt)
         }
         // Android may still be handing off HOME when boot_completed becomes true.
@@ -426,7 +426,7 @@ final class Runtime {
                                    "android.intent.action.MAIN", "-c", "android.intent.category.HOME"])
         if selected?.contains("com.nyx.launcher/") == true { return }
         let result = try shell(["cmd", "package", "set-home-activity", "com.nyx.launcher/.HomeActivity"])
-        guard result.contains("Success") else { throw PlayerError("無法設定這台平板的 Android 桌面。") }
+        guard result.contains("Success") else { throw PlayerError("無法設定這台裝置的 Android 桌面。") }
     }
 
     private func open(_ destination: Destination) throws {
