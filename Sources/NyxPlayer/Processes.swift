@@ -2,7 +2,6 @@ import Foundation
 import Darwin
 import CryptoKit
 
-/// A kernel lock is released even when the manager crashes. The SDK's own lock files are untouched.
 final class DeviceLock {
     private let fd: Int32
 
@@ -16,8 +15,6 @@ final class DeviceLock {
     deinit { close(fd) }
 }
 
-/// A receipt authorizes one restore only. A crash, a failed save, or a boot with
-/// snapshots disabled must never roll a newer userdata image back to older RAM.
 struct QuickBootSession {
     enum Mode { case disabled, cold, restore }
     let mode: Mode
@@ -25,7 +22,6 @@ struct QuickBootSession {
     private let signature: Data
     private let oldMetadata: String?
 
-    /// Called under DeviceLock, after configure() verified the AVD and SDK lock.
     init(files: PlayerFiles, sdk: AndroidSDK, backend: PerformancePreferences.GPUBackend,
          enabled: Bool) throws {
         self.files = files
@@ -61,7 +57,6 @@ struct QuickBootSession {
         let expected = Self.receipt(files, signature: signature)
         let previous = managed ? try? Data(contentsOf: receipt) : nil
         if enabled {
-            // Invalidate before the process can write to disk, including during restore.
             try PlayerFiles.privateWrite(Data(), to: receipt)
         } else {
             try manager.removeItem(at: receipt)
@@ -69,13 +64,11 @@ struct QuickBootSession {
         if enabled, let expected, expected == previous {
             mode = .restore
         } else {
-            // Keep named snapshots, all base images and every userdata overlay intact.
             if manager.fileExists(atPath: snapshot.path) { try manager.removeItem(at: snapshot) }
             mode = enabled ? .cold : .disabled
         }
     }
 
-    /// Never read gigabytes of VM memory just to test for a new autosave.
     private static func stamp(_ url: URL) -> String? {
         var info = stat()
         guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
@@ -91,7 +84,6 @@ struct QuickBootSession {
         return signature + Data("\(meta)|\(ram)|\(disk)".utf8)
     }
 
-    /// Only a requested, clean exit after Android was ready can issue a fresh receipt.
     func recordCleanExit() throws -> Bool {
         guard mode != .disabled,
               Self.stamp(files.avd.appendingPathComponent("snapshots/default_boot/snapshot.pb")) != oldMetadata,
@@ -101,8 +93,6 @@ struct QuickBootSession {
     }
 }
 
-/// Process-wide reservation token preventing concurrent Runtime instances in the same app
-/// from picking the same console, ADB, or gRPC ports before child processes bind them.
 final class PortLease {
     let endpoints: Endpoints
     private var released = false
@@ -223,6 +213,7 @@ struct Endpoints: Equatable {
             "ANDROID_AVD_HOME": files.avdHome.path, "ANDROID_ADB_SERVER_PORT": String(adb),
             "ADB_SERVER_SOCKET": "tcp:\(adb)", "ADB_MDNS": "0", "ADB_MDNS_AUTO_CONNECT": "0",
             "ADB_USB": "0", "ADB_LOCAL_TRANSPORT_MAX_PORT": "5553",
+            "TOKIO_WORKER_THREADS": "2",
             "LP_NUM_THREADS": String(Self.softwareRenderThreads(guestCores: cores, fastGPU: fastGPU, hostCPUs: hostCPUs))
         ]
         if fastGPU {
@@ -262,10 +253,8 @@ struct Endpoints: Equatable {
         if fastGPU {
             switch gpuBackend {
             case .metalGame:
-                // Native Apple Metal OpenGL ES 3.0 for games/apps + MoltenVK Vulkan (avoiding KosmicKrisp device-lost crashes).
                 args += ["-feature", "-GuestAngle", "-feature", "Vulkan"]
             case .metalMoltenAngle:
-                // ANGLE over MoltenVK: supports Google Sign-In WebView without experimental KosmicKrisp.
                 args += ["-feature", "GuestAngle", "-feature", "Vulkan"]
             case .metalKosmicAngle:
                 args += ["-feature", "GuestAngle", "-feature", "Vulkan", "-feature", "-GLPipeChecksum"]
@@ -291,10 +280,17 @@ enum Child {
         child.environment = env
         child.standardInput = input ?? FileHandle.nullDevice
         child.standardOutput = output ?? FileHandle.nullDevice
-        // Emulator logs contain device identifiers. Do not persist or forward them.
         child.standardError = FileHandle.nullDevice
         try child.run()
         return child
+    }
+
+    @discardableResult
+    static func setBackgroundQoS(_ child: Process?, enabled: Bool) -> Bool {
+        guard let child, child.isRunning else { return false }
+        let pid = child.processIdentifier
+        guard pid > 0 else { return false }
+        return Darwin.setpriority(PRIO_DARWIN_PROCESS, id_t(pid), enabled ? PRIO_DARWIN_BG : 0) == 0
     }
 
     static func stop(_ child: Process?, grace: TimeInterval = 3) {
@@ -321,7 +317,6 @@ enum Child {
     }
 }
 
-/// Used only during cold start, while manual navigation is still disabled.
 struct PlayLaunchMonitor {
     enum Decision: Equatable { case waiting, retry, ready }
     private var storeSamples = 0
@@ -343,7 +338,6 @@ struct PlayLaunchMonitor {
         homeSamples = isHome ? homeSamples + 1 : 0
         // On cold boot Android can briefly focus Play before completing a pending HOME transition.
         if let start = storeBecameActive, storeSamples >= 3, now - start >= 2.0 { return .ready }
-        // Never bring Play over a sign-in screen, consent dialog or other app.
         if homeSamples >= 4 && !retried {
             retried = true
             return .retry

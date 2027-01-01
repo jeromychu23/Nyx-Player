@@ -25,7 +25,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertTrue(settings.performance.fastGPU)
         XCTAssertEqual(settings.performance.gpuBackend, .metalGame)
         XCTAssertTrue(settings.performance.throttleInBackground)
-        XCTAssertFalse(settings.performance.quickBoot)
+        XCTAssertTrue(settings.performance.quickBoot)
+        XCTAssertTrue(PerformancePreferences().quickBoot)
         XCTAssertEqual(settings.developer.cutout, .none)
         XCTAssertTrue(settings.developer.preferADB5555)
         XCTAssertEqual(settings.global.exitPolicy, .confirm)
@@ -107,7 +108,6 @@ final class SettingsModelTests: XCTestCase {
             atPath: files.settingsURL.path)[.posixPermissions] as? NSNumber)?.intValue)
         XCTAssertEqual(mode & 0o777, 0o600)
 
-        // Legacy v1 documents carrying removed GPU / Root / imageKind keys still load cleanly.
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: files.settingsURL)) as? [String: Any])
         json["imageKind"] = "google_apis_playstore"
         if var dev = json["developer"] as? [String: Any] {
@@ -179,13 +179,15 @@ final class SettingsModelTests: XCTestCase {
         let plan = try settings.runtimePlan
         XCTAssertEqual(plan.profile, settings.profile)
         XCTAssertEqual(plan.effectiveRefreshRate, 60)
+        XCTAssertEqual(plan.screen, ScreenSpec(1600, 1000, 200))
         var highRate = settings
         highRate.profile.refreshRate = 120
         highRate.display.enhancedGraphics = false
         XCTAssertEqual(try highRate.runtimePlan.effectiveRefreshRate, 60)
+        XCTAssertEqual(try highRate.runtimePlan.screen, ScreenSpec(1600, 1000, 200))
         highRate.display.enhancedGraphics = true
         XCTAssertEqual(try highRate.runtimePlan.effectiveRefreshRate, 120)
-        XCTAssertEqual(plan.screen, settings.display.custom)
+        XCTAssertEqual(try highRate.runtimePlan.screen, ScreenSpec(1920, 1200, 240))
         XCTAssertEqual(plan.guest.cutout, .corner)
         XCTAssertFalse(plan.preferADB5555)
         XCTAssertEqual(plan.guest.phoneNumber, "441234")
@@ -250,9 +252,27 @@ final class SettingsModelTests: XCTestCase {
     func testGraphicsGuideUsesEffectiveCaptureAndGPU() throws {
         var settings = PlayerSettings()
         settings.profile.refreshRate = 120
-        XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "Metal + MoltenVK · 擷取 1600 × 900 · 上限 60 FPS")
+        let standardTablet = try settings.runtimePlan
+        XCTAssertEqual(standardTablet.screen, ScreenSpec(1600, 900, 225))
+        XCTAssertEqual(standardTablet.graphicsSummary, "Metal + MoltenVK · 擷取 1600 × 900 · 上限 60 FPS")
+
+        settings.display.kind = .phone
+        settings.display.phone = ScreenSpec(1440, 2560, 480)
+        XCTAssertEqual(try settings.runtimePlan.screen, ScreenSpec(900, 1600, 300))
+
+        settings.display.kind = .tablet
+        settings.display.tablet = ScreenSpec(1600, 900, 240)
+        XCTAssertEqual(try settings.runtimePlan.screen, ScreenSpec(1600, 900, 240))
+
+        settings.display.tablet = .defaultTablet
+        settings.display.enhancedGraphics = true
+        let enhancedTablet = try settings.runtimePlan
+        XCTAssertEqual(enhancedTablet.screen, ScreenSpec(2560, 1440, 360))
+        XCTAssertEqual(enhancedTablet.graphicsSummary, "Metal + MoltenVK · 擷取 2560 × 1440 · 上限 120 FPS")
+
         let legacyJSON = Data(#""Metal + KosmicKrisp（遊戲穩定）""#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(PerformancePreferences.GPUBackend.self, from: legacyJSON), .metalGame)
+        settings.display.enhancedGraphics = false
         settings.performance.fastGPU = false
         XCTAssertEqual(try settings.runtimePlan.graphicsSummary, "Lavapipe（CPU 軟體） · 擷取 1280 × 720 · 上限 60 FPS")
         settings.display.enhancedGraphics = true
@@ -279,6 +299,27 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(ScreenSpec(2000, 1001, 300).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 640, 192))
         XCTAssertEqual(ScreenSpec(2000, 1013, 300).scaled(maxLongestEdge: 1280), ScreenSpec(1280, 656, 192))
 
+        XCTAssertEqual(ScreenSpec(3840, 2160, 540).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(1600, 900, 225))
+        XCTAssertEqual(ScreenSpec(2560, 1440, 360).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(1600, 900, 225))
+        XCTAssertEqual(ScreenSpec(1920, 1080, 280).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(1600, 900, 233))
+        XCTAssertEqual(ScreenSpec(1600, 900, 240).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(1600, 900, 240))
+        XCTAssertEqual(ScreenSpec(2160, 3840, 720).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(900, 1600, 300))
+        XCTAssertEqual(ScreenSpec(1440, 2560, 480).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(900, 1600, 300))
+        XCTAssertEqual(ScreenSpec(1080, 1920, 360).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(900, 1600, 300))
+        XCTAssertEqual(ScreenSpec(900, 1600, 300).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(900, 1600, 300))
+        XCTAssertEqual(ScreenSpec(2000, 1003, 300).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4),
+                       ScreenSpec(1600, 804, 240))
+        XCTAssertEqual(ScreenSpec(2000, 1003, 300).scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 0),
+                       ScreenSpec(1600, 802, 240))
+
         let scaledCandidates = ScreenSpec.tablets + ScreenSpec.phones + [
             ScreenSpec(2000, 2000, 400),
             ScreenSpec(4096, 320, 120),
@@ -292,6 +333,12 @@ final class SettingsModelTests: XCTestCase {
             XCTAssertEqual(scaled.width % 16, 0)
             XCTAssertEqual(scaled.height % 16, 0)
             XCTAssertTrue(max(scaled.width, scaled.height) <= ScreenSpec.softwareMaxLongestEdge)
+
+            let standard = candidate.scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge, alignment: 4)
+            XCTAssertTrue(standard.valid)
+            XCTAssertEqual(standard.width % 4, 0)
+            XCTAssertEqual(standard.height % 4, 0)
+            XCTAssertTrue(max(standard.width, standard.height) <= ScreenSpec.standardMaxLongestEdge)
         }
     }
 

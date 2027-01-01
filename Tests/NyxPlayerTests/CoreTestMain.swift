@@ -20,6 +20,7 @@ enum CoreTestMain {
         run("foreign AVD and SDK lock", configuration, configuration.testConfigureRefusesForeignAVDAndActiveSDKLock)
         run("symlink rejection", configuration, configuration.testPrepareAndConfigureRejectSymlinks)
         run("software mode shader cache and lavapipe", configuration, configuration.testConfigureSoftwareModeWritesLavapipeAndPreparesPrivateShaderCache)
+        run("radio pruning and cellular modem", configuration, configuration.testConfigurePrunesRadiosAndTogglesCellularModem)
 
         let processes = ProcessesTests()
         run("device lock", processes, processes.testDeviceLockIsExclusiveAndReleasesOnDeinit)
@@ -31,6 +32,8 @@ enum CoreTestMain {
         run("abandoned emulator lock", processes, processes.testEmulatorLockRecoveryRequiresMatchingDeadOwner)
         run("discovery validation", processes, processes.testDiscoveryAcceptsOnlyOwnedAVDAndExactPorts)
         run("oversized token", processes, processes.testDiscoveryRejectsOversizedToken)
+        run("child Darwin background QoS", processes, processes.testChildBackgroundQoSTogglesDarwinBackgroundPriority)
+        run("video link QoS and close callback", processes, processes.testVideoLinkBackgroundQoSAndSingleCloseCallback)
 
         let video = VideoAndCommandTests()
         run("bounded Play retry", video, video.testPlayLaunchWaitsForStableForegroundAndRetriesOnlyOnceFromHome)
@@ -106,6 +109,8 @@ enum CoreTestMain {
         run("asynchronous media volume", guest, guest.testAsynchronousVolumeChangeIsPolled)
         run("mute fallback when game swallows mute key", guest, guest.testToggleMuteAndMinimizeFallbackWhenGameSwallowsMuteKey)
         run("renderer classification", guest, guest.testRendererClassificationIdentifiesHardwareAndSoftwareRenderers)
+        run("unused guest radios", guest, guest.testDisableUnusedRadiosRunsBestEffortCommands)
+        run("guest power sleep and wakeup", guest, guest.testGuestPowerControllerTransitionsIdempotencyAndShutdownRestore)
 
         let capacity = CapacityTests()
         run("guest storage", capacity, capacity.testAndroidStorageAccounting)

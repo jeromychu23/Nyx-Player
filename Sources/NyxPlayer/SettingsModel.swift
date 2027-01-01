@@ -41,7 +41,6 @@ struct Handset: Equatable, Hashable {
     var name: String { "\(brand) \(model)" }
 
     func validate() throws {
-        // These values enter both config.ini and a single-quoted Android shell argument.
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " -_.+()/"))
         guard [brand, model, code].allSatisfy({ value in
             !value.isEmpty && value.count <= 64 && value == value.trimmingCharacters(in: .whitespaces) &&
@@ -61,7 +60,7 @@ struct DevicePreferences: Codable, Equatable {
     enum ModelSource: String, Codable, CaseIterable { case preset = "預設型號", custom = "自訂型號" }
     var name = Profile.name
     var source = ModelSource.preset
-    var presetCode: String? // Absent in early v1 documents.
+    var presetCode: String?
     var customBrand = Profile.brand
     var customModel = Profile.model
     var customCode = Profile.modelNumber
@@ -83,6 +82,7 @@ struct ScreenSpec: Codable, Equatable, Hashable {
         self.width = width; self.height = height; self.dpi = dpi
     }
     static let defaultTablet = ScreenSpec(Profile.width, Profile.height, Profile.density)
+    static let standardMaxLongestEdge = 1600
     static let softwareMaxLongestEdge = 1280
     static let tablets = [ScreenSpec(3840, 2160, 540), .defaultTablet,
                           ScreenSpec(1920, 1080, 280), ScreenSpec(1600, 900, 240)]
@@ -91,12 +91,13 @@ struct ScreenSpec: Codable, Equatable, Hashable {
     var dimensions: String { "\(width) × \(height)" }
     var valid: Bool { (320...4096).contains(width) && (320...4096).contains(height) && (120...960).contains(dpi) }
 
-    func scaled(maxLongestEdge: Int) -> ScreenSpec {
+    func scaled(maxLongestEdge: Int, alignment: Int = 16) -> ScreenSpec {
         let longest = max(width, height)
         guard longest > maxLongestEdge else { return self }
         let scale = Double(maxLongestEdge) / Double(longest)
+        let step = max(1, alignment)
         func aligned(_ value: Int) -> Int {
-            let rounded = Int((Double(value) * scale / 16.0).rounded()) * 16
+            let rounded = Int((Double(value) * scale / Double(step)).rounded()) * step
             return max(320, min(4096, rounded))
         }
         let scaledWidth = width >= height ? maxLongestEdge : aligned(width)
@@ -160,11 +161,11 @@ struct PerformancePreferences: Codable, Equatable {
     var moltenAppCompatibility = false
     var throttleInBackground = true
     var muteWhenMinimized = false
-    var quickBoot = false
+    var quickBoot = true
 
     init(level: Level = .balanced, fastGPU: Bool = true, gpuBackend: GPUBackend = .metalGame,
          moltenAppCompatibility: Bool = false, throttleInBackground: Bool = true,
-         muteWhenMinimized: Bool = false, quickBoot: Bool = false) {
+         muteWhenMinimized: Bool = false, quickBoot: Bool = true) {
         self.level = level
         self.fastGPU = fastGPU
         self.gpuBackend = gpuBackend
@@ -203,7 +204,6 @@ struct GlobalPreferences: Codable, Equatable {
     var exitPolicy = ExitPolicy.confirm
 }
 
-/// The editable document expresses user intent. Only the allowlisted runtimePlan can reach the emulator.
 struct PlayerSettings: Codable, Equatable {
     var version = 1
     var device = DevicePreferences()
@@ -266,11 +266,16 @@ struct PlayerSettings: Codable, Equatable {
             let guest = try GuestFeaturePlan(phoneNumber: device.phone, cutout: developer.cutout,
                                              muteWhenMinimized: performance.muteWhenMinimized,
                                              fastGPU: performance.fastGPU,
-                                             gpuBackend: performance.gpuBackend,
-                                             moltenAppCompatibility: performance.moltenAppCompatibility)
-            let effectiveScreen = !guest.fastGPU && !display.enhancedGraphics
-                ? display.selection.scaled(maxLongestEdge: ScreenSpec.softwareMaxLongestEdge)
-                : display.selection
+                                             gpuBackend: performance.gpuBackend, moltenAppCompatibility: performance.moltenAppCompatibility)
+            let effectiveScreen: ScreenSpec
+            if display.enhancedGraphics {
+                effectiveScreen = display.selection
+            } else if guest.fastGPU {
+                effectiveScreen = display.selection.scaled(maxLongestEdge: ScreenSpec.standardMaxLongestEdge,
+                                                           alignment: 4)
+            } else {
+                effectiveScreen = display.selection.scaled(maxLongestEdge: ScreenSpec.softwareMaxLongestEdge)
+            }
             return RuntimePlan(profile: profile, handset: device.handset, screen: effectiveScreen, guest: guest,
                                preferADB5555: developer.preferADB5555,
                                enhancedGraphics: display.enhancedGraphics, quickBoot: performance.quickBoot)
@@ -363,10 +368,14 @@ extension PlayerFiles: SettingsBackend {
         return settings
     }
 
+    private func verifyExistingSettingsReadable() throws {
+        _ = try loadSettings()
+    }
+
     func saveSettings(_ settings: PlayerSettings) throws {
         try settings.validate()
         try prepare()
-        _ = try loadSettings() // Never replace an unreadable or newer schema with defaults.
+        try verifyExistingSettingsReadable()
         try saveDocument(JSONEncoder().encode(settings), to: settingsURL)
     }
 

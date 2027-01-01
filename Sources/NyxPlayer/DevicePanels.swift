@@ -86,7 +86,7 @@ struct DisplayPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle("開啟", isOn: $display.enhancedGraphics).toggleStyle(.checkbox)
                         .accessibilityLabel("高畫質適配").frame(height: 22)
-                    SettingNote("開啟後以原解析度傳輸。一般模式最長邊 1600 px、最高 60 FPS，減少 Mac 負載。")
+                    SettingNote("開啟後以原解析度渲染與傳輸。一般硬體模式將客體渲染與擷取對齊最長邊 1600 px、上限 60 FPS。")
                     Button("點此看教學和適配遊戲") { perform(.showGraphicsGuide) }
                         .buttonStyle(.link).font(.system(size: 11))
                         .help("查看 GPU、解析度、幀率與相容性建議")
@@ -162,10 +162,10 @@ struct PerformancePanel: View {
                           value: $draft.performance.muteWhenMinimized,
                           note: "縮到 Dock 時將 Android 媒體音量設為零，還原時保留手動變更。")
             SettingToggle(title: "快速啟動", feature: .quickBoot, value: $draft.performance.quickBoot,
-                          note: "關機時儲存快照（Snapshot），需額外磁碟空間。規格變更或異常關機後會冷開機。")
+                          note: "預設開啟。關機時儲存快照（Snapshot），需額外磁碟空間。規格變更或異常關機後會冷開機。")
             SettingNote(draft.display.enhancedGraphics
                         ? "高畫質模式使用原解析度。實際幀率取決於遊戲與 Mac。"
-                        : "一般模式傳輸上限為 60 FPS。更高幀率請至「顯示」開啟高畫質適配。")
+                        : "一般模式限制上限 60 FPS（硬體最長邊 1600 px）。原解析度與更高幀率請至「顯示」開啟高畫質適配。")
                 .padding(.leading, 140)
         }.padding(.top, 26)
     }

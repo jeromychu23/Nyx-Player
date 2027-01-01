@@ -72,7 +72,6 @@ final class ConfigurationTests: XCTestCase {
         let files = PlayerFiles(root: root.appendingPathComponent("player"))
         try files.prepare()
 
-        // Completely missing SDK directory.
         let missingRoot = root.appendingPathComponent("no-sdk")
         let empty = AndroidSDK.readiness(files: files, roots: [missingRoot])
         XCTAssertFalse(empty.isReady)
@@ -82,7 +81,6 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertNil(empty.systemImage)
         XCTAssertTrue(empty.installCommand.contains("google_apis_playstore;arm64-v8a"))
 
-        // Partial SDK with only adb installed.
         let partialRoot = root.appendingPathComponent("partial-sdk")
         let adbURL = partialRoot.appendingPathComponent("platform-tools/adb")
         try FileManager.default.createDirectory(at: adbURL.deletingLastPathComponent(),
@@ -96,7 +94,6 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertFalse(partial.hasEmulator)
         XCTAssertNil(partial.systemImage)
 
-        // Complete valid SDK reports ready; pinning a missing version reports not ready.
         let validRoot = root.appendingPathComponent("valid-sdk")
         _ = try TestSupport.makeSDK(at: validRoot, image: "android-37.0")
         let ready = AndroidSDK.readiness(files: files, roots: [missingRoot, partialRoot, validRoot])
@@ -131,10 +128,30 @@ final class ConfigurationTests: XCTestCase {
         for sensor in ["hw.sensors.light=no", "hw.sensors.pressure=no", "hw.sensors.humidity=no",
                        "hw.sensors.proximity=no", "hw.sensors.magnetic_field=no",
                        "hw.sensors.magnetic_field_uncalibrated=no", "hw.sensors.gyroscope_uncalibrated=no",
-                       "hw.sensors.temperature=no", "hw.gpu.mode=host", "hw.lcd.vsync=60"] {
+                       "hw.sensors.temperature=no", "hw.gps=no", "hw.gsmModem=no",
+                       "hw.gpu.mode=host", "hw.lcd.vsync=60"] {
             XCTAssertTrue(ini.contains(sensor), sensor)
         }
         XCTAssertEqual(try String(contentsOf: files.imagePin, encoding: .utf8), "android-37.0")
+    }
+
+    func testConfigurePrunesRadiosAndTogglesCellularModem() throws {
+        let root = try TestSupport.temporaryDirectory(self)
+        let files = PlayerFiles(root: root.appendingPathComponent("player"))
+        let sdk = try TestSupport.makeSDK(at: root.appendingPathComponent("sdk"))
+        let configURL = files.avd.appendingPathComponent("config.ini")
+
+        try files.configure(.defaultProfile, sdk: sdk)
+        let defaultINI = try String(contentsOf: configURL, encoding: .utf8)
+        XCTAssertTrue(defaultINI.contains("hw.gps=no\n"))
+        XCTAssertTrue(defaultINI.contains("hw.gsmModem=no\n"))
+        XCTAssertFalse(defaultINI.contains("hw.gsmModem=yes\n"))
+
+        try files.configure(.defaultProfile, sdk: sdk, enableCellular: true)
+        let cellularINI = try String(contentsOf: configURL, encoding: .utf8)
+        XCTAssertTrue(cellularINI.contains("hw.gps=no\n"))
+        XCTAssertTrue(cellularINI.contains("hw.gsmModem=yes\n"))
+        XCTAssertFalse(cellularINI.contains("hw.gsmModem=no\n"))
     }
 
     func testConfigureRefusesForeignAVDAndActiveSDKLock() throws {

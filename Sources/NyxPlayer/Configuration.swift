@@ -50,10 +50,6 @@ struct PlayerFiles {
 
     static var local: Self {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        // A separately signed integration build must never attach to the regular profile.
-        if Bundle.main.bundleIdentifier == "local.nyx.player.qa" {
-            return Self(root: Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("QA Device"))
-        }
         return Self(root: dir.appendingPathComponent("Nyx Player", isDirectory: true))
     }
 
@@ -145,9 +141,9 @@ struct PlayerFiles {
         return true
     }
 
-    /// Called only while this app holds the exclusive lock for its own VM.
     func configure(_ profile: Profile, sdk: AndroidSDK, screen: ScreenSpec = .defaultTablet,
-                   fastGPU: Bool = true, refreshRate: Int? = nil, handset: Handset = .standard) throws {
+                   fastGPU: Bool = true, refreshRate: Int? = nil, handset: Handset = .standard,
+                   enableCellular: Bool = false) throws {
         try handset.validate()
         let effectiveRefreshRate = refreshRate ?? profile.refreshRate
         guard Self.validAVDName(avdName), profile.supported, screen.valid,
@@ -220,6 +216,8 @@ struct PlayerFiles {
         hw.camera.back=none
         hw.camera.front=none
         hw.audioInput=no
+        hw.gps=no
+        hw.gsmModem=\(enableCellular ? "yes" : "no")
         image.sysdir.1=\(sdk.imagePath)/
         showDeviceFrame=no
         skin.dynamic=yes

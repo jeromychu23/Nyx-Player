@@ -51,7 +51,6 @@ struct RendererClassification: Equatable {
     }
 }
 
-/// Runtime-only settings that are safe to pass to the owned emulator session.
 struct GuestFeaturePlan: Equatable {
     let phoneNumber: String?
     let cutout: DeveloperPreferences.Cutout
@@ -89,7 +88,6 @@ struct GuestFeaturePlan: Equatable {
         return digits
     }
 
-    /// Call only after Runtime has verified the exact AVD name and serial.
     func applyAfterBoot(runADB: ([String]) throws -> String,
                         runConsole: (String) throws -> String) throws {
         try GuestCutoutController.apply(cutout, runADB: runADB)
@@ -128,7 +126,6 @@ enum GuestLoginGraphics {
         let apps = try shell(["settings", "get", "global", packages])
         let values = try shell(["settings", "get", "global", drivers])
         if managed {
-            // Relinquish ownership if Android or the user has changed either list.
             guard isOwnedSelection(apps: apps, values: values) else {
                 _ = try shell(["settings", "delete", "global", marker])
                 return
@@ -163,6 +160,61 @@ enum GuestLoginGraphics {
             }
             throw error
         }
+    }
+}
+
+enum GuestRadioController {
+    static func disableUnusedRadios(shell: ([String]) throws -> String) {
+        _ = try? shell(["settings", "put", "global", "ble_scan_always_enabled", "0"])
+        _ = try? shell(["settings", "put", "global", "wifi_scan_always_enabled", "0"])
+        _ = try? shell(["cmd", "bluetooth_manager", "disable"])
+    }
+}
+
+final class GuestPowerController {
+    private let lock = NSLock()
+    private var sleeping = false
+    private var loweredRefreshRate = false
+
+    var isSleeping: Bool {
+        lock.withLock { sleeping }
+    }
+
+    @discardableResult
+    func setPaused(_ paused: Bool, effectiveRefreshRate: Int, shell: ([String]) throws -> String) -> Bool {
+        for _ in 0..<2 {
+            applyPause(paused, effectiveRefreshRate: effectiveRefreshRate, shell: shell)
+            if lock.withLock({ sleeping == paused && (paused || !loweredRefreshRate) }) { return true }
+        }
+        return false
+    }
+
+    private func applyPause(_ paused: Bool, effectiveRefreshRate: Int, shell: ([String]) throws -> String) {
+        lock.withLock {
+            if paused, !sleeping {
+                guard (try? shell(["input", "keyevent", "KEYCODE_SLEEP"])) != nil else { return }
+                if effectiveRefreshRate > 30,
+                   (try? shell(["settings", "put", "system", "peak_refresh_rate", "30.0"])) != nil {
+                    loweredRefreshRate = true
+                }
+                sleeping = true
+            } else if !paused {
+                if loweredRefreshRate,
+                   (try? shell(["settings", "put", "system", "peak_refresh_rate", "\(effectiveRefreshRate).0"])) != nil {
+                    loweredRefreshRate = false
+                }
+                guard sleeping else { return }
+                let woke = (try? shell(["input", "keyevent", "KEYCODE_WAKEUP"])) != nil
+                _ = try? shell(["wm", "dismiss-keyguard"])
+                if woke {
+                    sleeping = false
+                }
+            }
+        }
+    }
+
+    func restoreBeforeShutdown(effectiveRefreshRate: Int, shell: ([String]) throws -> String) {
+        setPaused(false, effectiveRefreshRate: effectiveRefreshRate, shell: shell)
     }
 }
 
@@ -211,7 +263,6 @@ enum GuestAppGraphics {
     done
     """#
 }
-
 enum GuestCutoutController {
     private static let prefix = "com.android.internal.display.cutout.emulation."
     private static let supported = [prefix + "corner", prefix + "tall"]
@@ -279,7 +330,6 @@ enum GuestCutoutController {
     }
 }
 
-/// Sends private console values over the owned loopback socket, keeping them out of process arguments.
 struct EmulatorConsoleClient {
     let port: Int
     let tokenFile: URL
@@ -434,7 +484,6 @@ final class GuestAudioSilencer {
         }
     }
 
-    /// Call before a user-initiated volume command so its result is never overwritten later.
     func relinquishAutomaticRestore() { lock.withLock { minimizedRestore = nil } }
 
     func reset() {
@@ -465,8 +514,6 @@ final class GuestAudioSilencer {
     }
 
     private func readMusicState(_ runADB: ([String]) throws -> String) throws -> MusicState {
-        // Keep the device-wide audio dump inside Android. Only the media stream
-        // section is needed for this state transition and its bounded verification.
         let output = try runADB(["shell", "dumpsys audio | sed -n '/^- STREAM_MUSIC:$/,/^- /p'"])
         guard let muted = Self.parseMusicMuted(output) else {
             throw PlayerError("無法讀取 Android 媒體靜音狀態。")

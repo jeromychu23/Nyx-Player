@@ -54,7 +54,6 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(values["angle_gl_driver_selection_values"], GuestLoginGraphics.targetValues)
         XCTAssertEqual(forceStopped, ["com.google.android.gms"])
 
-        // Legacy 4-package and 2-package managed selections migrate cleanly to GMS-only ANGLE.
         for (legacyPkgs, legacyVals) in [
             ("com.google.android.gms,com.android.vending,com.android.chrome,com.android.webview", "angle,angle,angle,angle"),
             ("com.google.android.gms,com.android.vending", "angle,angle"),
@@ -227,7 +226,6 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertFalse(fake.muted)
         XCTAssertEqual(fake.volume, 4)
 
-        // Manual drag to 0 followed by toggleMute unmutes to default audible volume.
         let fresh = GuestAudioSilencer(enabled: true)
         let zeroed = AudioADB(true, volume: 0, swallowMuteKey: true)
         try fresh.toggleMute(runADB: zeroed.run)
@@ -262,6 +260,100 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(RendererClassification.parseGPUMode(from: "hw.cpu.ncore = 4\nhw.gpu.mode = lavapipe\n"), "lavapipe")
         XCTAssertEqual(RendererClassification.parseGPUMode(from: "hw.gpu.mode=host\n"), "host")
         XCTAssertNil(RendererClassification.parseGPUMode(from: "hw.cpu.ncore = 4\n"))
+    }
+
+    func testDisableUnusedRadiosRunsBestEffortCommands() {
+        var commands = [[String]]()
+        GuestRadioController.disableUnusedRadios { command in
+            commands.append(command)
+            if command.contains("ble_scan_always_enabled") {
+                throw PlayerError("transient settings error")
+            }
+            return ""
+        }
+        XCTAssertEqual(commands, [
+            ["settings", "put", "global", "ble_scan_always_enabled", "0"],
+            ["settings", "put", "global", "wifi_scan_always_enabled", "0"],
+            ["cmd", "bluetooth_manager", "disable"]
+        ])
+    }
+
+    func testGuestPowerControllerTransitionsIdempotencyAndShutdownRestore() {
+        let power = GuestPowerController()
+        var commands = [[String]]()
+        func record(_ command: [String]) -> String {
+            commands.append(command)
+            return ""
+        }
+
+        XCTAssertFalse(power.isSleeping)
+        power.setPaused(false, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(commands.isEmpty)
+
+        power.setPaused(true, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["input", "keyevent", "KEYCODE_SLEEP"],
+            ["settings", "put", "system", "peak_refresh_rate", "30.0"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(true, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(power.isSleeping)
+        XCTAssertTrue(commands.isEmpty)
+
+        power.setPaused(false, effectiveRefreshRate: 60, shell: record)
+        XCTAssertFalse(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["settings", "put", "system", "peak_refresh_rate", "60.0"],
+            ["input", "keyevent", "KEYCODE_WAKEUP"],
+            ["wm", "dismiss-keyguard"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(false, effectiveRefreshRate: 60, shell: record)
+        XCTAssertTrue(commands.isEmpty)
+
+        power.setPaused(true, effectiveRefreshRate: 30, shell: record)
+        XCTAssertTrue(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["input", "keyevent", "KEYCODE_SLEEP"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(false, effectiveRefreshRate: 30, shell: record)
+        XCTAssertFalse(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["input", "keyevent", "KEYCODE_WAKEUP"],
+            ["wm", "dismiss-keyguard"]
+        ])
+
+        commands.removeAll()
+        power.setPaused(true, effectiveRefreshRate: 120, shell: record)
+        commands.removeAll()
+        power.restoreBeforeShutdown(effectiveRefreshRate: 120, shell: record)
+        XCTAssertFalse(power.isSleeping)
+        XCTAssertEqual(commands, [
+            ["settings", "put", "system", "peak_refresh_rate", "120.0"],
+            ["input", "keyevent", "KEYCODE_WAKEUP"],
+            ["wm", "dismiss-keyguard"]
+        ])
+
+        commands.removeAll()
+        power.restoreBeforeShutdown(effectiveRefreshRate: 120, shell: record)
+        XCTAssertTrue(commands.isEmpty)
+        power.setPaused(true, effectiveRefreshRate: 60, shell: record)
+        var wakes = 0
+        let recovered = power.setPaused(false, effectiveRefreshRate: 60) { command in
+            if command.contains("KEYCODE_WAKEUP") {
+                wakes += 1
+                if wakes == 1 { throw PlayerError("timeout") }
+            }
+            return ""
+        }
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(wakes, 2)
+        XCTAssertFalse(power.isSleeping)
     }
 }
 

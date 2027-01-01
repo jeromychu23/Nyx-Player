@@ -22,9 +22,7 @@ import (
 	pb "nyx-android-bridge/internal/emulatorpb"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -35,13 +33,6 @@ const (
 	maxCommandSize = 1 << 20
 	maxTokenSize   = 16 << 10
 
-	// V2 binary framing used when --mmap is configured:
-	// [0..4]   magic  "NYX2" (0x4E595832 LE)
-	// [4..8]   seq    uint32 LE
-	// [8..12]  width  uint32 LE
-	// [12..16] height uint32 LE
-	// [16..20] stride uint32 LE (width * 4)
-	// [20..24] flags  uint32 LE (bit 0 = MMAP, bits 1–2 = skin rotation in quarter turns)
 	frameV2Magic    uint32 = 0x4E595832
 	frameFlagMMAP   uint32 = 1 << 0
 	frameV2HeadSize        = 24
@@ -86,11 +77,11 @@ type command struct {
 type framePolicy struct {
 	mu            sync.Mutex
 	mode          videoMode
-	foregroundFPS int
-	backgroundFPS int
-	lastFrame     time.Time
-	changed       chan struct{}
-	cancelMode    context.CancelFunc
+	foregroundFPS    int
+	backgroundFPS    int
+	scheduledFrameAt time.Time
+	changed          chan struct{}
+	cancelMode       context.CancelFunc
 }
 
 func newFramePolicy(fps int) *framePolicy {
@@ -102,19 +93,16 @@ func newFramePolicy(fps int) *framePolicy {
 	}
 }
 
-func (p *framePolicy) beginPhase(parent context.Context) (videoMode, int, context.Context, context.CancelFunc) {
+func (p *framePolicy) beginPhase(parent context.Context) (videoMode, context.Context, context.CancelFunc) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.mode == modePaused {
 		p.cancelMode = nil
-		return modePaused, p.backgroundFPS, nil, nil
+		return modePaused, nil, nil
 	}
 	phaseCtx, cancel := context.WithCancel(parent)
 	p.cancelMode = cancel
-	if p.mode == modeActive {
-		return modeActive, p.foregroundFPS, phaseCtx, cancel
-	}
-	return modeBackground, p.backgroundFPS, phaseCtx, cancel
+	return p.mode, phaseCtx, cancel
 }
 
 func (p *framePolicy) endPhase(cancel context.CancelFunc) {
@@ -131,16 +119,18 @@ func (p *framePolicy) configureMode(next videoMode, fps int) error {
 		return errors.New("video fps must be between 1 and 120")
 	}
 	p.mu.Lock()
-	modeChanged := p.mode != next
+	pauseChanged := (p.mode == modePaused) != (next == modePaused)
+	if p.mode != next || (fps != 0 && p.foregroundFPS != fps) {
+		p.scheduledFrameAt = time.Time{}
+	}
 	p.mode = next
 	if fps != 0 {
 		p.foregroundFPS = fps
 	}
-	p.lastFrame = time.Time{}
 	cancel := p.cancelMode
 	p.mu.Unlock()
 
-	if modeChanged && cancel != nil {
+	if pauseChanged && cancel != nil {
 		cancel()
 	}
 	select {
@@ -168,12 +158,11 @@ func (p *framePolicy) canEmit(now time.Time) bool {
 	if p.mode == modeActive {
 		fps = p.foregroundFPS
 	}
-	if p.lastFrame.IsZero() {
+	if p.scheduledFrameAt.IsZero() {
 		return true
 	}
-	// lastFrame tracks the VSync schedule, not the arrival time of a late packet.
 	interval := time.Second / time.Duration(fps)
-	return now.Sub(p.lastFrame) >= interval-interval/3
+	return now.Sub(p.scheduledFrameAt) >= interval-interval/3
 }
 
 func (p *framePolicy) delay(now time.Time) time.Duration {
@@ -186,10 +175,10 @@ func (p *framePolicy) delay(now time.Time) time.Duration {
 	if p.mode == modeActive {
 		fps = p.foregroundFPS
 	}
-	if p.lastFrame.IsZero() {
+	if p.scheduledFrameAt.IsZero() {
 		return 0
 	}
-	remaining := time.Second/time.Duration(fps) - now.Sub(p.lastFrame)
+	remaining := time.Second/time.Duration(fps) - now.Sub(p.scheduledFrameAt)
 	if remaining < 0 {
 		return 0
 	}
@@ -199,16 +188,15 @@ func (p *framePolicy) delay(now time.Time) time.Duration {
 func (p *framePolicy) markFrame(now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.mode == modeActive && !p.lastFrame.IsZero() {
+	if p.mode == modeActive && !p.scheduledFrameAt.IsZero() {
 		interval := time.Second / time.Duration(p.foregroundFPS)
-		next := p.lastFrame.Add(interval)
-		// Rebase after a stall instead of banking a burst of catch-up frames.
+		next := p.scheduledFrameAt.Add(interval)
 		if now.Sub(next) < interval {
-			p.lastFrame = next
+			p.scheduledFrameAt = next
 			return
 		}
 	}
-	p.lastFrame = now
+	p.scheduledFrameAt = now
 }
 
 type rpcClient interface {
@@ -220,7 +208,6 @@ type rpcClient interface {
 }
 
 type videoClient interface {
-	GetScreenshot(context.Context, *pb.ImageFormat, ...grpc.CallOption) (*pb.Image, error)
 	StreamScreenshot(context.Context, *pb.ImageFormat, ...grpc.CallOption) (grpc.ServerStreamingClient[pb.Image], error)
 }
 
@@ -366,49 +353,45 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	return nil
 }
 
+type recvFrame struct {
+	image *pb.Image
+	err   error
+}
+
 func streamVideoLoop(ctx context.Context, client videoClient, stdout io.Writer, cfg streamConfig, policy *framePolicy) error {
 	writer := bufio.NewWriterSize(stdout, 64*1024)
 	useMMAP := cfg.mmapPath != ""
 	var localSeq uint32
 
 	for ctx.Err() == nil {
-		mode, phaseFPS, modeCtx, modeCancel := policy.beginPhase(ctx)
-		switch mode {
-		case modePaused:
+		mode, modeCtx, modeCancel := policy.beginPhase(ctx)
+		if mode == modePaused {
 			select {
 			case <-ctx.Done():
 				return nil
 			case <-policy.changed:
-			}
-
-		case modeBackground:
-			err := pollBackgroundScreenshots(modeCtx, client, writer, cfg, phaseFPS, &localSeq)
-			interrupted := modeCtx.Err() != nil
-			policy.endPhase(modeCancel)
-			if err != nil && !interrupted {
-				return err
-			}
-
-		case modeActive:
-			fellBack, err := runActiveStream(modeCtx, client, writer, cfg, policy, useMMAP, &localSeq)
-			interrupted := modeCtx.Err() != nil
-			policy.endPhase(modeCancel)
-			if fellBack {
-				useMMAP = false
 				continue
 			}
-			if errors.Is(err, errStreamEOF) {
-				return nil
-			}
-			if err != nil && !interrupted {
-				return err
-			}
+		}
+
+		fellBack, err := runVideoStream(modeCtx, client, writer, cfg, policy, useMMAP, &localSeq)
+		interrupted := modeCtx.Err() != nil
+		policy.endPhase(modeCancel)
+		if fellBack {
+			useMMAP = false
+			continue
+		}
+		if errors.Is(err, errStreamEOF) {
+			return nil
+		}
+		if err != nil && !interrupted {
+			return err
 		}
 	}
 	return nil
 }
 
-func runActiveStream(
+func runVideoStream(
 	ctx context.Context,
 	client videoClient,
 	writer *bufio.Writer,
@@ -439,96 +422,140 @@ func runActiveStream(
 		return false, errors.New("cannot start screenshot stream")
 	}
 
-	receivedAny := false
-	for {
-		image, receiveErr := stream.Recv()
-		if receiveErr != nil {
-			if ctx.Err() != nil {
-				return false, nil
+	frames := make(chan recvFrame)
+	go func() {
+		for {
+			image, receiveErr := stream.Recv()
+			select {
+			case frames <- recvFrame{image: image, err: receiveErr}:
+			case <-ctx.Done():
+				return
 			}
-			if tryMMAP && !receivedAny {
-				return true, nil
+			if receiveErr != nil {
+				return
 			}
-			if errors.Is(receiveErr, io.EOF) {
-				return false, errStreamEOF
-			}
-			return false, errors.New("screenshot stream ended unexpectedly")
 		}
-		now := time.Now()
-		if !policy.canEmit(now) {
-			continue
+	}()
+
+	var (
+		receivedAny    bool
+		hasEmittedSeq  bool
+		lastEmittedSeq uint32
+		pending        *pb.Image
+		timer          *time.Timer
+		timerC         <-chan time.Time
+	)
+	stopTimer := func() {
+		if timer != nil {
+			timer.Stop()
 		}
+		timerC = nil
+	}
+	defer stopTimer()
+
+	armTimer := func(d time.Duration) {
+		if timer == nil {
+			timer = time.NewTimer(d)
+		} else {
+			timer.Reset(d)
+		}
+		timerC = timer.C
+	}
+
+	flushFrame := func(image *pb.Image, now time.Time) error {
 		if err := emitFrame(writer, image, cfg, tryMMAP, localSeq); err != nil {
-			if errors.Is(err, errEmptyFrame) {
-				continue
-			}
-			return false, err
-		}
-		policy.markFrame(now)
-		receivedAny = true
-		if err := writer.Flush(); err != nil {
-			return false, errors.New("cannot write frame")
-		}
-	}
-}
-
-func pollBackgroundScreenshots(
-	ctx context.Context,
-	client videoClient,
-	writer *bufio.Writer,
-	cfg streamConfig,
-	fps int,
-	localSeq *uint32,
-) error {
-	if fps < 1 {
-		fps = 5
-	}
-	interval := time.Second / time.Duration(fps)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	req := &pb.ImageFormat{
-		Format: pb.ImageFormat_RGBA8888,
-		Width:  cfg.maxWidth,
-		Height: cfg.maxHeight,
-	}
-
-	fetchOnce := func() error {
-		callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		image, err := client.GetScreenshot(callCtx, req)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			code := status.Code(err)
-			if code == codes.FailedPrecondition || code == codes.DeadlineExceeded || code == codes.Canceled {
-				return nil
-			}
-			return errors.New("background screenshot request failed")
-		}
-		if err := emitFrame(writer, image, cfg, false, localSeq); err != nil {
-			if errors.Is(err, errEmptyFrame) {
-				return nil
-			}
 			return err
 		}
 		if err := writer.Flush(); err != nil {
 			return errors.New("cannot write frame")
 		}
+		policy.markFrame(now)
+		if seq := image.GetSeq(); seq != 0 {
+			lastEmittedSeq = seq
+			hasEmittedSeq = true
+		}
+		pending = nil
 		return nil
 	}
 
-	if err := fetchOnce(); err != nil {
-		return err
-	}
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			if err := fetchOnce(); err != nil {
-				return err
+			return false, nil
+
+		case res := <-frames:
+			if ctx.Err() != nil {
+				return false, nil
+			}
+			if res.err != nil {
+				if tryMMAP && !receivedAny {
+					return true, nil
+				}
+				if errors.Is(res.err, io.EOF) {
+					return false, errStreamEOF
+				}
+				return false, errors.New("screenshot stream ended unexpectedly")
+			}
+			if err := validateFrame(res.image, cfg, tryMMAP); err != nil {
+				if errors.Is(err, errEmptyFrame) {
+					continue
+				}
+				return false, err
+			}
+			receivedAny = true
+
+			seq := res.image.GetSeq()
+			if seq != 0 && hasEmittedSeq && seq == lastEmittedSeq {
+				continue
+			}
+
+			now := time.Now()
+			if policy.canEmit(now) {
+				stopTimer()
+				if err := flushFrame(res.image, now); err != nil {
+					return false, err
+				}
+				continue
+			}
+
+			if pending != nil && seq != 0 && seq == pending.GetSeq() {
+				continue
+			}
+			pending = res.image
+			armTimer(policy.delay(now))
+
+		case <-timerC:
+			timerC = nil
+			if ctx.Err() != nil {
+				return false, nil
+			}
+			if pending == nil {
+				continue
+			}
+			now := time.Now()
+			if policy.canEmit(now) {
+				if err := flushFrame(pending, now); err != nil {
+					return false, err
+				}
+			} else {
+				armTimer(policy.delay(now))
+			}
+
+		case <-policy.changed:
+			if ctx.Err() != nil {
+				return false, nil
+			}
+			if pending == nil {
+				continue
+			}
+			now := time.Now()
+			if policy.canEmit(now) {
+				stopTimer()
+				if err := flushFrame(pending, now); err != nil {
+					return false, err
+				}
+			} else {
+				armTimer(policy.delay(now))
 			}
 		}
 	}
@@ -547,12 +574,24 @@ func extractDimensions(image *pb.Image) (uint32, uint32) {
 	return width, height
 }
 
-func emitFrame(writer io.Writer, image *pb.Image, cfg streamConfig, allowMMAP bool, localSeq *uint32) error {
-	if !cfg.useV2 {
-		return writeFrame(writer, image, cfg.maxWidth, cfg.maxHeight)
-	}
+func validateFrame(image *pb.Image, cfg streamConfig, allowMMAP bool) error {
 	width, height := extractDimensions(image)
 	payload := image.GetImage()
+	if !cfg.useV2 {
+		if len(payload) == 0 {
+			return errEmptyFrame
+		}
+		fitsRequested := width <= cfg.maxWidth && height <= cfg.maxHeight
+		fitsRotated := width <= cfg.maxHeight && height <= cfg.maxWidth
+		if width == 0 || height == 0 || (!fitsRequested && !fitsRotated) {
+			return errors.New("invalid frame dimensions")
+		}
+		expected := uint64(width) * uint64(height) * 4
+		if expected > uint64(math.MaxInt) || uint64(len(payload)) != expected {
+			return errors.New("invalid RGBA frame size")
+		}
+		return nil
+	}
 	if width == 0 || height == 0 {
 		return errEmptyFrame
 	}
@@ -565,8 +604,6 @@ func emitFrame(writer io.Writer, image *pb.Image, cfg streamConfig, allowMMAP bo
 	if expected > uint64(math.MaxInt) {
 		return errors.New("invalid RGBA frame size")
 	}
-
-	var flags uint32
 	if len(payload) == 0 {
 		if !allowMMAP {
 			return errEmptyFrame
@@ -578,9 +615,26 @@ func emitFrame(writer io.Writer, image *pb.Image, cfg streamConfig, allowMMAP bo
 		if expected > cfg.mmapSize {
 			return errors.New("mmap frame exceeds buffer size")
 		}
-		flags = frameFlagMMAP
-	} else if uint64(len(payload)) != expected {
+		return nil
+	}
+	if uint64(len(payload)) != expected {
 		return errors.New("invalid RGBA frame size")
+	}
+	return nil
+}
+
+func emitFrame(writer io.Writer, image *pb.Image, cfg streamConfig, allowMMAP bool, localSeq *uint32) error {
+	if !cfg.useV2 {
+		return writeFrame(writer, image, cfg.maxWidth, cfg.maxHeight)
+	}
+	if err := validateFrame(image, cfg, allowMMAP); err != nil {
+		return err
+	}
+	width, height := extractDimensions(image)
+	payload := image.GetImage()
+	var flags uint32
+	if len(payload) == 0 {
+		flags = frameFlagMMAP
 	}
 
 	seq := image.GetSeq()
@@ -621,8 +675,6 @@ func validateDimensions(width, height uint) error {
 	return nil
 }
 
-// Never replace the Mac pasteboard with stale Android text if Ctrl+C had no effect.
-// A separate, short-lived command keeps clipboard data out of video and diagnostics.
 func copyToHost(parent context.Context, client rpcClient, out io.Writer) error {
 	ctx, cancel := context.WithTimeout(parent, time.Second)
 	defer cancel()
@@ -841,19 +893,10 @@ func normalizeKey(key string) string {
 }
 
 func writeFrame(writer io.Writer, image *pb.Image, maxWidth, maxHeight uint32) error {
-	if len(image.GetImage()) == 0 {
-		return errEmptyFrame
+	if err := validateFrame(image, streamConfig{maxWidth: maxWidth, maxHeight: maxHeight}, false); err != nil {
+		return err
 	}
 	width, height := extractDimensions(image)
-	fitsRequestedOrientation := width <= maxWidth && height <= maxHeight
-	fitsRotatedOrientation := width <= maxHeight && height <= maxWidth
-	if width == 0 || height == 0 || (!fitsRequestedOrientation && !fitsRotatedOrientation) {
-		return errors.New("invalid frame dimensions")
-	}
-	expected := uint64(width) * uint64(height) * 4
-	if expected > uint64(math.MaxInt) || uint64(len(image.GetImage())) != expected {
-		return errors.New("invalid RGBA frame size")
-	}
 	var header [8]byte
 	binary.LittleEndian.PutUint32(header[0:4], width)
 	binary.LittleEndian.PutUint32(header[4:8], height)

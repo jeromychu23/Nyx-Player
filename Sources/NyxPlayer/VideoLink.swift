@@ -70,7 +70,6 @@ struct DisplayGeometry {
                        y: min(1 - dy, max(dy, (point.y - rect.minY) / rect.height)))
     }
 
-    /// Input points are in top-left-origin view coordinates. Ignore clicks in black margins.
     func map(_ point: CGPoint, clamp: Bool = false) -> (x: Int, y: Int)? {
         let rect = contentRect
         guard !rect.isEmpty else { return nil }
@@ -82,7 +81,7 @@ struct DisplayGeometry {
 }
 
 struct FramePacketHeader: Equatable {
-    static let magic: UInt32 = 0x4E595832 // "NYX2" LE
+    static let magic: UInt32 = 0x4E595832
     static let byteSize = 24
     static let flagMMAP: UInt32 = 1 << 0
 
@@ -209,6 +208,7 @@ final class VideoLink {
     private let screen: ScreenSpec
     private let foregroundFPS: Int
     private let mmapFileURL: URL?
+    private let onClose: (() -> Void)?
 
     var running: Bool { child.isRunning && !stateLock.withLock { closed } }
     var hasFrame: Bool { stateLock.withLock { receivedFrame } }
@@ -217,9 +217,11 @@ final class VideoLink {
     init(url: URL, env: [String: String], connection: Connection,
          profile: Profile = .defaultProfile, screen: ScreenSpec = .defaultTablet,
          enhancedGraphics: Bool = false, shmDirectory: URL? = nil,
+         onClose: (() -> Void)? = nil,
          onRawFrame: @escaping RawFrameHandler) throws {
         self.screen = screen
         self.connection = connection
+        self.onClose = onClose
         let capture = Self.captureSize(screen: screen, enhancedGraphics: enhancedGraphics)
         foregroundFPS = enhancedGraphics ? profile.refreshRate : min(profile.refreshRate, 60)
 
@@ -238,7 +240,6 @@ final class VideoLink {
         }
         self.mmapFileURL = mmapURL
 
-        // MMAP forwards only headers. Avoid waking multiple Go workers for each frame.
         var bridgeEnv = env
         if mmapURL != nil { bridgeEnv["GOMAXPROCS"] = "1" }
         child = try Child.launch(url, args, env: bridgeEnv, input: input, output: output)
@@ -249,6 +250,7 @@ final class VideoLink {
             if let mmapURL { try? FileManager.default.removeItem(at: mmapURL) }
             throw PlayerError("無法連接 Android 畫面。")
         }
+        child.terminationHandler = { [weak self] _ in self?.markClosed() }
 
         let maxBytes = capture.width * capture.height * 4
         DispatchQueue.global(qos: .userInteractive).async { [weak self, pipe = output.fileHandleForReading] in
@@ -262,7 +264,6 @@ final class VideoLink {
 
             if let mmapURL {
                 var headerBytes = [UInt8](repeating: 0, count: FramePacketHeader.byteSize)
-                // A terminated bridge closes the pipe; avoid polling Process on every frame.
                 while let self, !self.stateLock.withLock({ self.closed }) {
                     let readOK = headerBytes.withUnsafeMutableBytes { raw -> Bool in
                         guard let base = raw.baseAddress else { return false }
@@ -330,10 +331,20 @@ final class VideoLink {
                 max(1, Int((Double(screen.height) * scale).rounded())))
     }
 
-    private func markClosed() { stateLock.withLock { closed = true } }
+    private func markClosed() {
+        let shouldNotify = stateLock.withLock { () -> Bool in
+            guard !closed else { return false }
+            closed = true
+            return true
+        }
+        if shouldNotify { onClose?() }
+    }
 
-    // Invoked off the main queue only for an explicit user copy. Do not read
-    // the clipboard continuously or pass credentials through command arguments.
+    @discardableResult
+    func setBackgroundQoS(_ enabled: Bool) -> Bool {
+        Child.setBackgroundQoS(child, enabled: enabled)
+    }
+
     func copySelection() throws -> String? {
         guard running, let url = child.executableURL else { return nil }
         let request = Pipe(), response = Pipe()

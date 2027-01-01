@@ -36,7 +36,6 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
         instances.first(where: { $0.record.id == selectedID }) ?? primary
     }
 
-    // Forwarding properties for single-device callers, previews, and integration tests.
     var preferences: PlayerSettings { selected.preferences }
     var profile: Profile { selected.profile }
     var screen: ScreenSpec { selected.screen }
@@ -89,9 +88,16 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     private func bindInstances() {
         instanceSubscriptions = instances.map { instance in
             instance.objectWillChange.sink { [weak self] _ in
-                self?.objectWillChange.send()
+                guard let self, self.manager == nil || self.manager?.isVisible == true else { return }
+                self.objectWillChange.send()
             }
         }
+    }
+
+    func hideManagerIfIdle() {
+        guard let manager, manager.isVisible, manager.attachedSheet == nil,
+              !showingCreateSheet, !showingSDKSetup, !showingUpdateSheet else { return }
+        manager.orderOut(nil)
     }
 
     func selectDevice(_ id: String) {
@@ -531,7 +537,16 @@ final class PlayerController: NSObject, ObservableObject, NSApplicationDelegate,
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        manager?.makeKeyAndOrderFront(nil)
+        if anyActive {
+            for instance in instances where instance.isActive {
+                if instance.device?.isMiniaturized == true {
+                    instance.device?.deminiaturize(nil)
+                }
+                instance.device?.makeKeyAndOrderFront(nil)
+            }
+        } else {
+            manager?.makeKeyAndOrderFront(nil)
+        }
         return true
     }
 
