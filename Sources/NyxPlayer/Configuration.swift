@@ -42,6 +42,7 @@ struct PlayerFiles {
     var discovery: URL { root.appendingPathComponent("Library/Caches/TemporaryItems/avd/running") }
     var mesaShaderCache: URL { root.appendingPathComponent("Library/Caches/mesa-shader-cache", isDirectory: true) }
     var imagePin: URL { root.appendingPathComponent("system-image") }
+    var displaySpec: URL { root.appendingPathComponent("display-spec") }
     static let avdName = "Nyx_Tablet"
 
     static func validAVDName(_ name: String) -> Bool {

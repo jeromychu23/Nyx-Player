@@ -113,6 +113,7 @@ enum CoreTestMain {
         run("renderer classification", guest, guest.testRendererClassificationIdentifiesHardwareAndSoftwareRenderers)
         run("unused guest radios", guest, guest.testDisableUnusedRadiosRunsBestEffortCommands)
         run("guest power sleep and wakeup", guest, guest.testGuestPowerControllerTransitionsIdempotencyAndShutdownRestore)
+        run("display reconciler", guest, guest.testDisplayReconcilerResetsOverridesOnSpecChangeAndPreservesReceiptSafety)
 
         let capacity = CapacityTests()
         run("guest storage", capacity, capacity.testAndroidStorageAccounting)
