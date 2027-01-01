@@ -8,8 +8,8 @@
   <key>CFBundleExecutable</key><string>NyxPlayer</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.3.2</string>
-  <key>CFBundleVersion</key><string>9</string>
+  <key>CFBundleShortVersionString</key><string>1.3.3</string>
+  <key>CFBundleVersion</key><string>10</string>
   <key>SUFeedURL</key><string>https://github.com/jeromychu23/Nyx-Player/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key><string>Y/Bej3y7lO2BG9eJFjEotr87oXr0toNyq5w7F4NV5eI=</string>
   <key>SURequireSignedFeed</key><true/>
