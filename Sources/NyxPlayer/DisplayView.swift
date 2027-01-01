@@ -379,7 +379,7 @@ final class AndroidDisplay: NSView {
     private var lastReportedSize = CGSize.zero
     private var pressing = false
     private var previous: (Int, Int)?
-    private var wheel: CGFloat = 0
+    private lazy var scrollInput = ScrollInput { [weak self] in self?.controller?.send($0.payload) }
     private var pressedPhysicalKeys = [UInt16: String]()
     private var pressedModifiers = Set<String>()
     private var composition = GuestTextInput()
@@ -593,6 +593,7 @@ final class AndroidDisplay: NSView {
     func configure(screen guestScreen: ScreenSpec, showFPS: Bool, autoRotate: Bool,
                    enhancedGraphics: Bool, customCursor: Bool) {
         if self.guestScreen != guestScreen || self.autoRotate != autoRotate {
+            scrollInput.cancel()
             lastReportedSize = .zero
             metal?.invalidateReportedSize()
         }
@@ -724,6 +725,7 @@ final class AndroidDisplay: NSView {
     }
 
     func releaseTouch() {
+        scrollInput.cancel()
         if let last = previous {
             controller?.send(["type": "touch", "id": 0, "x": last.0, "y": last.1, "down": false])
         }
@@ -795,6 +797,7 @@ final class AndroidDisplay: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard controller?.editingKeymap != true, pinch == nil else { return }
+        scrollInput.cancel()
         cancelComposition()
         window?.makeFirstResponder(self)
         if event.modifierFlags.contains(.option) {
@@ -816,17 +819,19 @@ final class AndroidDisplay: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        scrollInput.cancel()
         cancelComposition()
         if controller?.editingKeymap != true { controller?.navigate(.back) }
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard let p = geometry.map(convert(event.locationInWindow, from: nil)) else { return }
-        wheel += event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 5 : 120)
-        guard abs(wheel) >= 120 else { return }
-        let units = max(-6, min(6, Int(wheel / 120)))
-        wheel.formTruncatingRemainder(dividingBy: 120)
-        controller?.send(["type": "wheel", "dy": units * 120, "x": p.x, "y": p.y])
+        guard window?.isKeyWindow == true, controller?.ready == true,
+              controller?.editingKeymap == false, !pressing, pinch == nil else {
+            scrollInput.cancel()
+            return
+        }
+        scrollInput.handle(event, at: convert(event.locationInWindow, from: nil),
+                           geometry: geometry, dpi: guestScreen.dpi)
     }
 
     override func keyDown(with event: NSEvent) {
