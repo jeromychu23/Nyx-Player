@@ -22,7 +22,7 @@ enum RuntimeEvent {
     case ended(String?)
 }
 
-/// A session owns all three child processes. No command discovers or stops other AVDs.
+/// A session owns its child processes. No command discovers or stops other AVDs.
 final class Runtime {
     let files: PlayerFiles
     let plan: RuntimePlan
@@ -46,6 +46,7 @@ final class Runtime {
     private var video: VideoLink?
     private var server: Process?
     private var emulator: Process?
+    private var appGraphics: Process?
     private var verified = false
     private var quickBoot: QuickBootSession?
     private var reachedReady = false
@@ -243,6 +244,14 @@ final class Runtime {
         }
         do { try GuestLoginGraphics.apply(plan.guest, shell: { try self.shell($0) }) }
         catch { warnings.append("無法套用 Google 登入相容設定，請改用 ANGLE + MoltenVK。") }
+        if plan.guest.moltenAppCompatibility {
+            do {
+                appGraphics = try Child.launch(sdk.adb, ports.adbTarget + ["shell", "-tt", GuestAppGraphics.script],
+                                               env: environment)
+            } catch {
+                warnings.append("無法啟用 Chrome 與 Play 商店啟動相容設定。")
+            }
+        }
         try installHome()
         do { _ = try shell(["settings", "put", "global", "device_name", "'\(plan.handset.name)'"]) }
         catch { warnings.append("無法更新 Android 裝置名稱。") }
@@ -278,6 +287,10 @@ final class Runtime {
         var lastGuestPausedRate = false
         while !stopping {
             try checkChildren()
+            if appGraphics?.isRunning == false {
+                appGraphics = nil
+                emit(.notice("Chrome 與 Play 商店啟動相容功能已停止。"))
+            }
             if lock.withLock({ video?.running }) != true {
                 guard restarts < 2 else { throw PlayerError("Android 畫面連線中斷，請重新啟動裝置。") }
                 restarts += 1
@@ -419,6 +432,8 @@ final class Runtime {
 
     private func shutdown() {
         defer { portLease.release() }
+        Child.stop(appGraphics)
+        appGraphics = nil
         let stream = lock.withLock { () -> VideoLink? in
             defer { video = nil }
             return video

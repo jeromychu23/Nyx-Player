@@ -62,7 +62,7 @@ go -C Bridge test -race -count=1 ./...
 ## 簡易 Demo
 
 1. 開啟 **Nyx Player.app**，點選右側 **▶** 或雙擊裝置啟動（首次啟動會自動建立 `Nyx_Tablet` 與 Nyx 桌面）。
-2. 按 **⌘P** 或工具列 **Google Play** 登入帳號並下載遊戲／App。
+2. 按 **⌘P** 開啟 Google Play。按 **⌘F** 可搜尋名稱，或貼上 Google Play 商品網址，直接在這台 Android 的商店開啟指定版本。
 3. 按 **⌘N** 或右上角 **＋** 新增多台獨立裝置；按 **⌘,** 調整解析度、幀率、快速啟動或整理磁碟。
 
 ![Google Play 畫面](Docs/Images/play.png)
@@ -78,5 +78,7 @@ go -C Bridge test -race -count=1 ./...
 | `Esc` / 右鍵 | Android 返回 |
 
 ## 進階文件
+
+遇到需要 OpenGL ES 3.1 的遊戲、戰鬥綠色色塊或 Chrome 啟動閃退，可參考[《SD 鋼彈 G 世代 永恆》國際版實測與設定](Docs/Verification.md#molten-apps)。
 
 完整設定說明、驗證紀錄與架構文件見 [Docs/SUMMARY.md](Docs/SUMMARY.md)。

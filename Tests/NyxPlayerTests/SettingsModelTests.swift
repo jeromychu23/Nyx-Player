@@ -228,6 +228,25 @@ final class SettingsModelTests: XCTestCase {
         }
     }
 
+    func testMoltenAppCompatibilityRequiresOptInAndTheMatchingBackend() throws {
+        let legacy = try JSONDecoder().decode(PerformancePreferences.self, from: Data("{}".utf8))
+        XCTAssertFalse(legacy.moltenAppCompatibility)
+        var settings = PlayerSettings()
+        settings.performance.gpuBackend = .metalMoltenAngle
+        XCTAssertFalse(try settings.runtimePlan.guest.moltenAppCompatibility)
+        settings.performance.moltenAppCompatibility = true
+        let saved = try JSONEncoder().encode(settings.performance)
+        XCTAssertEqual(try JSONDecoder().decode(PerformancePreferences.self, from: saved), settings.performance)
+        for backend in PerformancePreferences.GPUBackend.allCases {
+            settings.performance.gpuBackend = backend
+            for fast in [true, false] {
+                settings.performance.fastGPU = fast
+                XCTAssertEqual(try settings.runtimePlan.guest.moltenAppCompatibility,
+                               fast && backend == .metalMoltenAngle)
+            }
+        }
+    }
+
     func testGraphicsGuideUsesEffectiveCaptureAndGPU() throws {
         var settings = PlayerSettings()
         settings.profile.refreshRate = 120
@@ -328,7 +347,8 @@ final class SettingsModelTests: XCTestCase {
             XCTAssertEqual(feature.support, .live)
         }
         XCTAssertEqual(SettingsFeature.quickBoot.support, .reboot)
-        XCTAssertEqual(SettingsFeature.allCases.count, 25)
+        XCTAssertEqual(SettingsFeature.moltenAppCompatibility.support, .reboot)
+        XCTAssertEqual(SettingsFeature.allCases.count, 26)
 
         XCTAssertEqual(SettingsAction.showGraphicsGuide.feature, .graphicsGuide)
         XCTAssertEqual(SettingsAction.compactDisk.feature, .compactDisk)

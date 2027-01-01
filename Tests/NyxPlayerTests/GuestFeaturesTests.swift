@@ -81,6 +81,54 @@ final class GuestFeaturesTests: XCTestCase {
         XCTAssertEqual(values.count, 2)
     }
 
+    func testAppGraphicsLimitsOverridesToFreshStartsAndRestoresOwnedValues() throws {
+        // Exercise the guest script without an SDK, real log buffers or a running emulator.
+        let commands = #"""
+        dumpsys() { echo 'GLES: ANGLE (gfxstream (MoltenVK))'; }
+        date() { echo 1700000000100; }
+        logcat() { printf '%s\n' "$EVENT"; }
+        getprop() {
+            case "$1" in
+                debug.angle.feature_overrides_enabled) echo "$ANGLE" ;;
+                debug.hwui.renderer) echo "$UI" ;;
+                *) exit 1 ;;
+            esac
+        }
+        setprop() {
+            case "$1" in
+                debug.angle.feature_overrides_enabled) ANGLE=$2 ;;
+                debug.hwui.renderer) UI=$2 ;;
+                *) exit 1 ;;
+            esac
+            echo "$ANGLE/$UI"
+        }
+        sleep() { if [ "$EXTERNAL" = 1 ]; then ANGLE=other; UI=other; fi; }
+        """#
+        func writes(_ app: String, reason: String = "next-top-activity", user: Int = 0,
+                    stamp: String = "1700000000.000", angle: String = "", ui: String = "skiagl",
+                    external: Bool = false) throws -> String {
+            let event = "\(stamp) 123 456 I am_proc_start: [\(user),234,567,\(app),\(reason),{}]"
+            let env = ["PATH": "/usr/bin:/bin", "EVENT": event, "ANGLE": angle, "UI": ui,
+                       "EXTERNAL": external ? "1" : "0"]
+            return try Child.capture(URL(fileURLWithPath: "/bin/sh"),
+                                     ["-c", commands + "\n" + GuestAppGraphics.script], env: env)
+        }
+        let chrome = "com.android.chrome"
+        let flag = "exposeES32ForTesting"
+        XCTAssertEqual(try writes(chrome), "\(flag)/skiagl\n\(flag)/skiavk\n/skiavk\n/skiagl")
+        XCTAssertEqual(try writes("com.android.vending"), "/skiavk\n/skiagl")
+        XCTAssertEqual(try writes(chrome + ":privileged_process0", reason: "bound-service", ui: "skiavk"),
+                       "\(flag)/skiavk\n/skiavk")
+        XCTAssertEqual(try writes(chrome, external: true), "\(flag)/skiagl\n\(flag)/skiavk")
+        XCTAssertEqual(try writes(chrome, angle: "custom"), "")
+        XCTAssertEqual(try writes(chrome, ui: "other"), "")
+        XCTAssertEqual(try writes(chrome, reason: "broadcast"), "")
+        XCTAssertEqual(try writes(chrome, stamp: "1699999999.500"), "")
+        XCTAssertEqual(try writes(chrome, user: 10), "")
+        XCTAssertEqual(try writes(chrome + ".beta"), "")
+        XCTAssertEqual(try writes("com.example.game"), "")
+    }
+
     func testCutoutUsesInstalledOverlayAndVerifiesRestore() throws {
         let fake = OverlayADB()
         try GuestCutoutController.apply(.centered, runADB: fake.run)
