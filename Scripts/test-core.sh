@@ -33,6 +33,8 @@ swiftc \
     "$project_root/Sources/NyxPlayer/Processes.swift" \
     "$project_root/Sources/NyxPlayer/VideoLink.swift" \
     "$project_root/Sources/NyxPlayer/GameInput.swift" \
+    "$project_root/Sources/NyxPlayer/ScrollGesture.swift" \
+    "$project_root/Sources/NyxPlayer/ScrollInput.swift" \
     "$project_root/Sources/NyxPlayer/GuestTextInput.swift" \
     "$project_root/Sources/NyxPlayer/Keymap.swift" \
     "$project_root/Sources/NyxPlayer/UpdateChecker.swift"
@@ -49,6 +51,8 @@ swiftc \
     "$project_root/Tests/NyxPlayerTests/ConfigurationTests.swift" \
     "$project_root/Tests/NyxPlayerTests/ProcessesTests.swift" \
     "$project_root/Tests/NyxPlayerTests/VideoAndCommandTests.swift" \
+    "$project_root/Tests/NyxPlayerTests/ScrollGestureTests.swift" \
+    "$project_root/Tests/NyxPlayerTests/ScrollInputTests.swift" \
     "$project_root/Tests/NyxPlayerTests/GuestTextInputTests.swift" \
     "$project_root/Tests/NyxPlayerTests/SettingsModelTests.swift" \
     "$project_root/Tests/NyxPlayerTests/GuestFeaturesTests.swift" \

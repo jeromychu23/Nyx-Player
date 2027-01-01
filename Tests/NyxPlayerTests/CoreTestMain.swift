@@ -61,6 +61,17 @@ enum CoreTestMain {
         run("keymap draft failure retry and v1", video, video.testKeymapDraftFailureRetryAndV1Reload)
         run("keymap content and rotation", video, video.testKeymapContentRectAndPanelRotation)
 
+        let scroll = ScrollGestureTests()
+        run("precise scrolling and release", scroll, scroll.testPreciseScroll)
+        run("wheel ticks and reversal", scroll, scroll.testWheelScroll)
+        run("long swipes near edges", scroll, scroll.testScrollEdges)
+        let input = ScrollInputTests()
+        run("scroll onset and jitter", input, input.testScrollOnset)
+        run("short scroll across game frames", input, input.testShortScrollAcrossFrames)
+        run("trackpad phases and momentum", input, input.testTrackpadPhases)
+        run("wheel pacing and release", input, input.testWheelPacingAndRelease)
+        run("scroll interruption", input, input.testInterruptedScroll)
+
         let typing = GuestTextInputTests()
         run("IME composition and cancellation", typing, typing.testCompositionAndCancellation)
         run("IME commit and focus", typing, typing.testCommitAndFocus)
