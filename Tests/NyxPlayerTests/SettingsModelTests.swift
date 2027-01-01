@@ -57,6 +57,48 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(settings.performance.level, .custom)
     }
 
+    func testDeviceFormFactorProjectionSyncsDisplayKindAndDecodesLegacyV1JSON() throws {
+        var settings = PlayerSettings()
+        XCTAssertEqual(DeviceFormFactor.allCases, [.tablet, .phone])
+        XCTAssertEqual(DeviceFormFactor.tablet.symbol, "ipad.landscape")
+        XCTAssertEqual(DeviceFormFactor.phone.symbol, "iphone")
+        XCTAssertEqual(settings.display.kind, .tablet)
+        XCTAssertEqual(settings.display.formFactor, .tablet)
+        let defaultScreen = try settings.runtimePlan.screen
+        XCTAssertTrue(defaultScreen.width > defaultScreen.height)
+
+        settings.display.selectFormFactor(.phone)
+        XCTAssertEqual(settings.display.kind, .phone)
+        XCTAssertEqual(settings.display.formFactor, .phone)
+        let phoneScreen = try settings.runtimePlan.screen
+        XCTAssertTrue(phoneScreen.height > phoneScreen.width)
+        XCTAssertEqual(phoneScreen, ScreenSpec(900, 1600, 300))
+
+        settings.display.kind = .custom
+        XCTAssertNil(settings.display.formFactor)
+        settings.display.selectFormFactor(.tablet)
+        XCTAssertEqual(settings.display.kind, .tablet)
+        XCTAssertEqual(settings.display.formFactor, .tablet)
+        let tabletScreen = try settings.runtimePlan.screen
+        XCTAssertTrue(tabletScreen.width > tabletScreen.height)
+        XCTAssertEqual(tabletScreen, ScreenSpec(1600, 900, 225))
+
+        let encoded = try JSONEncoder().encode(settings)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil((json["device"] as? [String: Any])?["formFactor"])
+        if var display = json["display"] as? [String: Any] {
+            XCTAssertNil(display["formFactor"])
+            display["kind"] = DisplayPreferences.Kind.phone.rawValue
+            json["display"] = display
+        }
+        let legacyData = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder().decode(PlayerSettings.self, from: legacyData)
+        XCTAssertEqual(decoded.display.kind, .phone)
+        XCTAssertEqual(decoded.display.formFactor, .phone)
+        let decodedScreen = try decoded.runtimePlan.screen
+        XCTAssertTrue(decodedScreen.height > decodedScreen.width)
+    }
+
     func testLegacyProfileMigratesWhenSettingsDocumentIsAbsent() throws {
         let root = try TestSupport.temporaryDirectory(self)
         let files = PlayerFiles(root: root)
@@ -383,6 +425,7 @@ final class SettingsModelTests: XCTestCase {
 
     func testFeatureSupportAndActionRoutingAreExplicit() {
         XCTAssertEqual(SettingsFeature.name.support, .live)
+        XCTAssertEqual(SettingsFeature.formFactor.support, .reboot)
         XCTAssertEqual(SettingsFeature.screen.support, .reboot)
         XCTAssertEqual(SettingsFeature.model.support, .reboot)
         XCTAssertTrue(SettingsAction.allCases.allSatisfy { $0.feature.support == .live })
@@ -395,7 +438,7 @@ final class SettingsModelTests: XCTestCase {
         }
         XCTAssertEqual(SettingsFeature.quickBoot.support, .reboot)
         XCTAssertEqual(SettingsFeature.moltenAppCompatibility.support, .reboot)
-        XCTAssertEqual(SettingsFeature.allCases.count, 26)
+        XCTAssertEqual(SettingsFeature.allCases.count, 27)
 
         XCTAssertEqual(SettingsAction.showGraphicsGuide.feature, .graphicsGuide)
         XCTAssertEqual(SettingsAction.compactDisk.feature, .compactDisk)

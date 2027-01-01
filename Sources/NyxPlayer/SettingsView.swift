@@ -28,7 +28,7 @@ struct SettingsView: View {
             Group {
                 switch tab {
                 case .device:
-                    DevicePanel(device: $draft.device)
+                    DevicePanel(draft: $draft)
                 case .display:
                     DisplayPanel(display: $draft.display, perform: perform)
                 case .performance:
