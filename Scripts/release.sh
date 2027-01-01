@@ -53,18 +53,22 @@ MSG
 fi
 
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Scripts/Info.plist)
-ARCHIVE="$ROOT/dist/Nyx-Player-${VERSION}-arm64.zip"
-DMG="$ROOT/dist/Nyx-Player-${VERSION}-arm64.dmg"
-CHECKSUMS="$ROOT/dist/Nyx-Player-${VERSION}-arm64.sha256"
-APP="$ROOT/dist/Nyx Player.app"
+OUTPUT="$ROOT/dist"
+if [[ "$DRY_RUN" == 1 ]]; then OUTPUT="$OUTPUT/dry-run"; fi
+ARCHIVE="$OUTPUT/Nyx-Player-${VERSION}-arm64.zip"
+DMG="$OUTPUT/Nyx-Player-${VERSION}-arm64.dmg"
+CHECKSUMS="$OUTPUT/Nyx-Player-${VERSION}-arm64.sha256"
+APP="$OUTPUT/Nyx Player.app"
+FEED="$OUTPUT/appcast.xml"
 
 echo "==> Building Nyx Player ${VERSION} (sign: ${SIGN_IDENTITY})"
-NYX_SIGN_IDENTITY="$SIGN_IDENTITY" bash Scripts/build.sh
+NYX_SIGN_IDENTITY="$SIGN_IDENTITY" NYX_BUILD_DIR="$OUTPUT" bash Scripts/build.sh
 
 echo "==> Verifying built bundle"
 bash Scripts/verify-release.sh "$APP"
 
 echo "==> Packaging $ARCHIVE"
+rm -f "$FEED"
 rm -f "$ARCHIVE" "$DMG" "$CHECKSUMS"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ARCHIVE"
 
@@ -98,8 +102,35 @@ if [[ "$SIGN_IDENTITY" != "-" ]]; then
     codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
 fi
 
+if [[ "$DRY_RUN" == 0 ]]; then
+    echo "==> Signing Sparkle update and feed"
+    tools="$ROOT/.build/artifacts/sparkle/Sparkle/bin"
+    account=local.nyx.player
+    expected=$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' "$APP/Contents/Info.plist")
+    public=$("$tools/generate_keys" --account "$account" -p)
+    [[ -n "$public" && "$public" == "$expected" ]] || {
+        echo "Sparkle Keychain account $account does not match SUPublicEDKey" >&2
+        exit 1
+    }
+    updates="$DMG_STAGE/updates"
+    mkdir "$updates"
+    cp "$ARCHIVE" "$updates/"
+    prefix="https://github.com/jeromychu23/Nyx-Player/releases/download/v$VERSION/"
+    "$tools/generate_appcast" --account "$account" --download-url-prefix "$prefix" --maximum-deltas 0 "$updates"
+    xml="$updates/appcast.xml"
+    "$tools/sign_update" --account "$account" --verify "$xml"
+    enclosure='/rss/channel/item/enclosure'
+    [[ "$(xmllint --xpath "string($enclosure/@url)" "$xml")" == "$prefix${ARCHIVE##*/}" ]]
+    signature=$(xmllint --xpath "string($enclosure/@*[local-name()='edSignature'])" "$xml")
+    "$tools/sign_update" --account "$account" --verify "$ARCHIVE" "$signature"
+    mv "$xml" "$FEED"
+fi
+
 echo "==> Writing SHA-256 checksums to $CHECKSUMS"
 {
+    if [[ "$DRY_RUN" == 0 ]]; then
+        shasum -a 256 "$FEED" | awk '{print $1 "  appcast.xml"}'
+    fi
     shasum -a 256 "$DMG" | awk '{print $1 "  " "Nyx-Player-'"$VERSION"'-arm64.dmg"}'
     shasum -a 256 "$ARCHIVE" | awk '{print $1 "  " "Nyx-Player-'"$VERSION"'-arm64.zip"}'
     shasum -a 256 "$APP/Contents/MacOS/NyxPlayer" | awk '{print $1 "  NyxPlayer"}'

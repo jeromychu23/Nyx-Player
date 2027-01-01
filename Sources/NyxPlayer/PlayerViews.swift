@@ -182,6 +182,7 @@ struct ManagerView: View {
             if let update = player.availableUpdate {
                 UpdateSheet(currentVersion: UpdateChecker.currentBundleVersion(),
                             release: update,
+                            onInstall: player.installUpdate,
                             onDismiss: { player.showingUpdateSheet = false })
             }
         }
@@ -191,6 +192,7 @@ struct ManagerView: View {
 struct UpdateSheet: View {
     let currentVersion: String
     let release: UpdateRelease
+    let onInstall: @MainActor () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
@@ -221,6 +223,11 @@ struct UpdateSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.09)))
             }
 
+            Text("安裝時會關閉執行中的 Android 裝置並重新啟動 Nyx Player，請先儲存遊戲進度。")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.secondaryLabel)
+                .fixedSize(horizontal: false, vertical: true)
+
             HStack {
                 Button("前往 GitHub") {
                     NSWorkspace.shared.open(release.pageURL)
@@ -228,10 +235,7 @@ struct UpdateSheet: View {
                 Spacer()
                 Button("稍後再說") { onDismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(release.dmgURL != nil ? "下載 DMG" : "前往下載") {
-                    NSWorkspace.shared.open(release.dmgURL ?? release.pageURL)
-                    onDismiss()
-                }
+                Button("立即更新", action: onInstall)
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
                 .tint(Color(rgb: 0x3887fc))

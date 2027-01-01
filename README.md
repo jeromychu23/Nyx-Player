@@ -13,6 +13,12 @@ Apple Silicon Mac 上的輕量級 Android 多裝置管理器，以原生 SwiftUI
 
 ## 安裝方式
 
+### 從現有版本更新
+
+v1.3.0 與更早版本需再用 DMG 安裝一次 v1.3.1 或更新版。之後，在「Nyx Player → 檢查更新…」選擇「立即更新」，依照 Sparkle 視窗提示安裝並重新啟動。請先儲存遊戲進度。更新會關閉執行中的 Android 裝置，保留裝置資料。若正在整理磁碟，請等作業結束再更新。
+
+請從「應用程式」開啟 Nyx Player。若更新驗證失敗，請保留現有版本，改由 [GitHub Releases](https://github.com/jeromychu23/Nyx-Player/releases) 查閱發行狀態。
+
 ### 1. 下載 DMG（推薦）
 
 前往 [GitHub Releases](https://github.com/jeromychu23/Nyx-Player/releases) 下載最新版 `Nyx-Player-<version>-arm64.dmg`，打開後將 `Nyx Player.app` 拖進 `Applications` 資料夾。
@@ -51,13 +57,23 @@ cd Nyx-Player
 # 建置本機 App（輸出至 dist/Nyx Player.app）
 Scripts/build.sh
 
-# 打包發布用 DMG 與 SHA-256 校驗檔
+# 本機試打包到 dist/dry-run，不會覆蓋正式更新檔
 Scripts/release.sh --dry-run
+
+# 以臨時測試 App 驗證簽章、安裝與重新啟動
+Scripts/test-sparkle.sh
 
 # 執行核心測試與 Bridge 測試
 Scripts/test-core.sh
 go -C Bridge test -race -count=1 ./...
 ```
+
+### 發布 App 內更新
+
+1. 在 `Scripts/Info.plist` 遞增 `CFBundleVersion`，並同步更新 `CFBundleShortVersionString`。後者要與 GitHub 的 `v<版本>` 標籤一致。
+2. 在持有 Nyx 更新簽章私鑰的 Mac 執行 `Scripts/release.sh`。發行腳本會比對 Keychain 帳戶 `local.nyx.player` 與 App 的 `SUPublicEDKey`，產生並驗證已簽署的 ZIP 和 `appcast.xml`。請妥善備份金鑰，勿將私鑰加入 Git 或發行檔。更換建置機時需先移轉同一把金鑰。
+3. 在 GitHub 建立草稿 Release，將同次建置的 `dist/appcast.xml`、`Nyx-Player-<版本>-arm64.zip`、`.dmg`、`.sha256` 全部上傳，再發布為最新正式版。請勿重新壓縮 ZIP 或修改已簽署的 XML。DMG 供首次安裝和舊版使用。
+4. 確認 [最新更新清單](https://github.com/jeromychu23/Nyx-Player/releases/latest/download/appcast.xml) 可下載，並從前一版執行更新。Sparkle 更新簽章與 Apple Developer ID 簽章及公證分開處理。
 
 ## 簡易 Demo
 
